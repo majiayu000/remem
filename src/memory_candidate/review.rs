@@ -6,6 +6,7 @@ use super::{
     ParsedMemoryCandidate,
 };
 mod approval;
+pub(crate) mod attestation;
 mod batch_filter;
 mod dream_provenance;
 
@@ -15,6 +16,9 @@ use batch_filter::{
 
 pub(crate) use approval::{
     approve_candidate_in_transaction, edit_candidate_in_transaction, normalize_candidate_edit,
+};
+pub(crate) use attestation::{
+    approve_candidate_cited, latest_user_prompt_event, review_binding_sha256, CHAT_CONFIRMATION_V1,
 };
 pub(crate) use dream_provenance::{load_dream_quarantine_provenance, DreamQuarantineProvenance};
 
@@ -54,6 +58,8 @@ pub(crate) struct ReviewMeta {
     pub action_source: ReviewActionSource,
     pub batch_id: Option<String>,
     pub reason: Option<String>,
+    /// GH-1153: captured user message cited as the chat confirmation.
+    pub confirmation_event_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +84,7 @@ impl ReviewMeta {
             action_source: ReviewActionSource::Single,
             batch_id: None,
             reason: None,
+            confirmation_event_id: None,
         }
     }
 
@@ -91,6 +98,7 @@ impl ReviewMeta {
             action_source: ReviewActionSource::Batch,
             batch_id: Some(batch_id.into()),
             reason,
+            confirmation_event_id: None,
         }
     }
 }
@@ -274,10 +282,12 @@ pub(crate) fn list_pending(
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn approve_candidate(conn: &mut Connection, id: i64) -> Result<Option<i64>> {
     approve_candidate_with_meta(conn, id, &ReviewMeta::single(default_review_actor()))
 }
 
+#[cfg(test)]
 pub(crate) fn approve_candidate_with_meta(
     conn: &mut Connection,
     id: i64,
@@ -287,6 +297,7 @@ pub(crate) fn approve_candidate_with_meta(
         .map(|outcome| outcome.map(|outcome| outcome.memory_id))
 }
 
+#[cfg(test)]
 pub(crate) fn approve_candidate_with_ack(
     conn: &mut Connection,
     id: i64,
@@ -302,6 +313,7 @@ pub(crate) fn approve_candidate_with_ack(
     .map(|outcome| outcome.map(|outcome| outcome.memory_id))
 }
 
+#[cfg(test)]
 pub(crate) fn approve_candidate_with_dream_ack(
     conn: &mut Connection,
     id: i64,
@@ -498,6 +510,9 @@ pub(crate) fn approve_batch(
         .batch_id
         .clone()
         .unwrap_or_else(|| "batch-unset".to_string());
+    if meta.confirmation_event_id.is_some() {
+        bail!("confirmation_event_batch_unsupported: batch approvals cannot cite a confirmation");
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut promoted_memory_ids = Vec::with_capacity(preview.ids.len());
     for id in &preview.ids {

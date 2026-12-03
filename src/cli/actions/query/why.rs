@@ -50,20 +50,68 @@ pub(in crate::cli) fn run_why(id: i64, project: Option<&str>, branch: Option<&st
     let currentness = load_memory_currentness(&conn, memory.id)?;
     let pack_attribution = load_pack_attribution(&conn, memory.id)?;
     let suppressions = memory::suppression::active_suppressions_for_memory(&conn, memory.id)?;
+    let confidence_proof =
+        crate::truth::confidence_proof_arm(&conn, memory.id, chrono::Utc::now().timestamp())?;
+    let confirmation_event_id = match confidence_proof {
+        Some(crate::truth::ConfidenceProofArm::ChatConfirmation) => conn
+            .query_row(
+                "SELECT c.review_confirmation_event_id
+                 FROM memories m JOIN memory_candidates c ON c.id = m.source_candidate_id
+                 WHERE m.id = ?1",
+                [memory.id],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()?
+            .flatten(),
+        _ => None,
+    };
 
+    let rendered = render_why_memory(
+        memory,
+        current_project.as_deref(),
+        current_branch.as_deref(),
+        gate.as_ref(),
+        currentness.as_ref(),
+        pack_attribution.as_ref(),
+        &suppressions,
+    );
     print!(
         "{}",
-        render_why_memory(
-            memory,
-            current_project.as_deref(),
-            current_branch.as_deref(),
-            gate.as_ref(),
-            currentness.as_ref(),
-            pack_attribution.as_ref(),
-            &suppressions,
-        )
+        with_confidence_proof(rendered, confidence_proof, confirmation_event_id)
     );
     Ok(())
+}
+
+/// Name the G2 confidence proof arm that admitted a below-floor memory, and
+/// the cited user message for a chat-confirmed approval.
+pub(super) fn with_confidence_proof(
+    rendered: String,
+    arm: Option<crate::truth::ConfidenceProofArm>,
+    confirmation_event_id: Option<i64>,
+) -> String {
+    let Some(arm) = arm else {
+        return rendered;
+    };
+    let explanation = match (arm, confirmation_event_id) {
+        (crate::truth::ConfidenceProofArm::SummaryAutoPromotion, _) => {
+            "exact receipt-backed automatic summary promotion".to_string()
+        }
+        (crate::truth::ConfidenceProofArm::ChatConfirmation, Some(event_id)) => {
+            format!("single approval confirmed by user message event {event_id}")
+        }
+        (crate::truth::ConfidenceProofArm::ChatConfirmation, None) => {
+            "single approval confirmed by a captured user message".to_string()
+        }
+    };
+    let line = format!(
+        "  confidence proof: {} ({explanation}) stands in for the {:.2} floor\n",
+        arm.as_str(),
+        crate::truth::CURRENT_CONFIDENCE_FLOOR
+    );
+    match rendered.find("\nNext:") {
+        Some(index) => format!("{}{line}{}", &rendered[..index], &rendered[index..]),
+        None => format!("{rendered}{line}"),
+    }
 }
 
 fn resolve_current_project(explicit: Option<&str>) -> Result<Option<String>> {
@@ -426,4 +474,29 @@ fn context_gate_visibility(gate: Option<&ContextGateSummary>) -> String {
         updated = format_memory_timestamp(gate.updated_at_epoch),
         last_emitted = format_memory_timestamp(gate.last_emitted_epoch),
     )
+}
+
+#[cfg(test)]
+mod confidence_proof_tests {
+    use super::with_confidence_proof;
+    use crate::truth::ConfidenceProofArm;
+
+    #[test]
+    fn why_names_the_proof_arm_and_cited_event_before_next_steps() {
+        let rendered = "Memory #1\n  context gate: none\n\nNext:\n  remem show 1\n".to_string();
+        assert_eq!(
+            with_confidence_proof(rendered.clone(), None, None),
+            rendered
+        );
+
+        let output = with_confidence_proof(
+            rendered,
+            Some(ConfidenceProofArm::ChatConfirmation),
+            Some(42),
+        );
+        let proof = output
+            .find("confidence proof: chat_confirmation (single approval confirmed by user message event 42) stands in for the 0.80 floor")
+            .expect("proof line");
+        assert!(proof < output.find("\nNext:").expect("next block"));
+    }
 }

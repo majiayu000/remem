@@ -100,6 +100,12 @@ pub(super) fn evaluate_review_queue(
         thresholds.inflow_ratio_warn,
         thresholds.backlog_min,
     );
+    detail.push_str(&format!(
+        "; approved attested={} unattested={}, active admitted via chat-confirmation proof={}",
+        stats.attestation.approved_attested,
+        stats.attestation.approved_unattested,
+        stats.attestation.admitted_via_chat_confirmation_proof,
+    ));
 
     let mut warnings = Vec::new();
     if stats.pending_total > 0 && median_age_days > thresholds.median_age_warn_days {
@@ -177,6 +183,7 @@ mod tests {
             resolved_7d,
             projects: Vec::new(),
             block_reasons,
+            attestation: Default::default(),
         }
     }
 

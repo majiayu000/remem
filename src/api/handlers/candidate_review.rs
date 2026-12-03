@@ -8,7 +8,7 @@ use axum::{
 use rusqlite::{params, OptionalExtension};
 
 use crate::memory_candidate::review::{
-    approve_candidate, approve_candidate_with_ack, discard_candidate, edit_candidate, CandidateEdit,
+    approve_candidate_cited, discard_candidate, edit_candidate, CandidateEdit,
 };
 
 use super::super::helpers::{error_response, open_request_db};
@@ -37,11 +37,14 @@ pub(in crate::api) async fn handle_approve_candidate(
             .into_response()
         }
     };
-    let acknowledged_pattern = request.and_then(|request| request.acknowledge_pattern);
-    let result = match acknowledged_pattern.as_deref() {
-        Some(pattern) => approve_candidate_with_ack(&mut conn, id, pattern),
-        None => approve_candidate(&mut conn, id),
-    };
+    let request = request.unwrap_or_default();
+    let result = approve_candidate_cited(
+        &mut conn,
+        id,
+        request.acknowledge_pattern.as_deref(),
+        None,
+        request.confirmed_by_event,
+    );
 
     match result {
         Ok(Some(memory_id)) => Json(CandidateReviewResponse {
@@ -171,6 +174,9 @@ fn candidate_review_error(id: i64, err: &anyhow::Error) -> axum::response::Respo
         )
         .into_response();
     }
+    if let Some(code) = confirmation_error_code(&message) {
+        return error_response(StatusCode::CONFLICT, code, &message).into_response();
+    }
     if is_invalid_edit(&message) {
         return error_response(StatusCode::BAD_REQUEST, "candidate_edit_invalid", &message)
             .into_response();
@@ -218,4 +224,23 @@ fn candidate_review_failed(err: &anyhow::Error) -> axum::response::Response {
         &err.to_string(),
     )
     .into_response()
+}
+
+/// GH-1153 citation failures carry their stable rule name as the prefix.
+pub(in crate::api) fn confirmation_error_code(message: &str) -> Option<&'static str> {
+    [
+        "confirmation_event_missing",
+        "confirmation_event_not_user_prompt",
+        "confirmation_event_wrong_project",
+        "confirmation_event_before_candidate",
+        "confirmation_event_expired",
+        "confirmation_event_cap_reached",
+        "confirmation_event_batch_unsupported",
+    ]
+    .into_iter()
+    .find(|code| {
+        message
+            .strip_prefix(code)
+            .is_some_and(|rest| rest.starts_with(':'))
+    })
 }

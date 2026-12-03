@@ -414,6 +414,13 @@ remem memory suppress memory:<id> --reason "no longer relevant"
 remem govern --action stale --dry-run --json <id>
 ```
 
+When the user confirms a candidate in chat, cite that message so the approval
+counts as human review: `remem review approve <id> --confirmed-by-event
+<event_id>` (HTTP: `confirmed_by_event`). `remem review list` prints the latest
+captured user-message event id for the current Claude Code or Codex session.
+Uncited and batch approvals still work but stay unattested; see
+[attested human review](docs/specs/attested-human-review/PRODUCT.md).
+
 Mutating governance commands expose previews, explicit confirmations, or
 review boundaries according to their risk. Run `remem <command> --help` for
 the current contract instead of relying on a copied command inventory.

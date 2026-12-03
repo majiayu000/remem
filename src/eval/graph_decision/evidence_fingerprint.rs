@@ -116,6 +116,7 @@ const IMPLEMENTATION_INPUTS: &[&str] = &[
     "src/migrate/schema_drift/invariants/v094.rs",
     "src/migrate/schema_drift/invariants/v095.rs",
     "src/migrate/schema_drift/invariants/v096.rs",
+    "src/migrate/schema_drift/invariants/v097.rs",
     "src/migrate/state.rs",
     "src/migrate/transition.rs",
     "src/migrate/types.rs",
@@ -300,6 +301,7 @@ const MIGRATION_SQL_INPUTS: &[&str] = &[
     "src/migrations/v094_extraction_completed_progress.sql",
     "src/migrations/v095_worker_fair_dispatch.sql",
     "src/migrations/v096_ai_usage_observation.sql",
+    "src/migrations/v097_candidate_review_attestation.sql",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -589,6 +591,7 @@ mod tests {
             "src/migrate/schema_drift/invariants/v094.rs",
             "src/migrate/schema_drift/invariants/v095.rs",
             "src/migrate/schema_drift/invariants/v096.rs",
+            "src/migrate/schema_drift/invariants/v097.rs",
             "src/migrate/state.rs",
             "src/migrate/transition.rs",
             "src/migrate/types.rs",

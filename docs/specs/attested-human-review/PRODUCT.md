@@ -1,6 +1,6 @@
 # Attested Human Review — Product Contract
 
-Status: Current contract (spec; implementation pending)
+Status: Current contract; implemented for remem 0.7.17 (unreleased)
 
 Refs #1153.
 

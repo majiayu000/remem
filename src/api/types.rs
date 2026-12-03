@@ -387,6 +387,9 @@ pub(super) struct CandidateEditRequest {
 pub(super) struct CandidateApproveRequest {
     #[serde(default)]
     pub acknowledge_pattern: Option<String>,
+    /// GH-1153: captured `user_prompt_submit` event that confirmed the approval.
+    #[serde(default)]
+    pub confirmed_by_event: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -512,6 +515,9 @@ pub(super) struct CandidateSafeApproveRequest {
     pub acknowledge_pattern: Option<String>,
     #[serde(default)]
     pub acknowledge_dream_review_token: Option<String>,
+    /// GH-1153: captured `user_prompt_submit` event that confirmed the approval.
+    #[serde(default)]
+    pub confirmed_by_event: Option<i64>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

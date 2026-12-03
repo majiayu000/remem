@@ -45,6 +45,8 @@ mod tests_raw_session_identity;
 #[cfg(test)]
 mod tests_retrieval_enrichment;
 #[cfg(test)]
+mod tests_review_attestation;
+#[cfg(test)]
 mod tests_schema;
 #[cfg(test)]
 mod tests_schema_drift;

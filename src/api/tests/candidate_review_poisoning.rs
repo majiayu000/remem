@@ -84,3 +84,6 @@ async fn router_approves_pending_candidate_with_empty_json_body() -> anyhow::Res
     assert_eq!(response.status(), StatusCode::OK);
     Ok(())
 }
+
+#[path = "candidate_review_attestation.rs"]
+mod attestation;

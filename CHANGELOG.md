@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.17] - Unreleased
+
+### Added
+
+- Let a single candidate approval cite the user's captured chat confirmation (#1153). `remem review approve <id> --confirmed-by-event <event_id>` and the HTTP approve and safe-approve `confirmed_by_event` field record `chat_confirmation_v1` when the cited `user_prompt_submit` event is in the candidate's project, newer than the candidate, at most 2 hours old, and has confirmed fewer than 20 candidates; otherwise the approval fails with the rule name and changes nothing. G2 accepts such an approval in place of the 0.80 confidence floor after re-checking the event and the approving receipt at read time; every other G2 check still applies. Uncited and batch approvals, including all existing ones, stay unattested. `remem review list` prints the latest user-message event id for the current session, `remem status` and `remem doctor` count approvals by attestation, and `remem why` names the proof and the cited event. Migration v097 adds the two columns without writing data.
+
 ## [0.7.16] - Unreleased
 
 ### Fixed

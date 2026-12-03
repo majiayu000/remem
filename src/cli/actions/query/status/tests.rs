@@ -133,6 +133,11 @@ fn status_report_fixture() -> StatusReport {
                 pending: 40,
                 example_ids: vec![1, 2, 3],
             }],
+            attestation: ReviewAttestationStatus {
+                approved_attested: 3,
+                approved_unattested: 20_221,
+                admitted_via_chat_confirmation_proof: 2,
+            },
         },
         candidate_promotion: vec![CandidatePromotionStatus {
             source_kind: "summary".to_string(),
@@ -280,6 +285,18 @@ fn cli_status_json_report_is_machine_parseable() -> std::result::Result<(), serd
     assert_eq!(parsed["review_queue"]["max_age_secs"], 172_800);
     assert_eq!(parsed["review_queue"]["inflow_7d"], 6);
     assert_eq!(parsed["review_queue"]["resolved_7d"], 2);
+    assert_eq!(
+        parsed["review_queue"]["attestation"]["approved_attested"],
+        3
+    );
+    assert_eq!(
+        parsed["review_queue"]["attestation"]["approved_unattested"],
+        20_221
+    );
+    assert_eq!(
+        parsed["review_queue"]["attestation"]["admitted_via_chat_confirmation_proof"],
+        2
+    );
     assert_eq!(parsed["review_queue"]["projects"][0]["pending"], 41);
     assert_eq!(
         parsed["review_queue"]["block_reasons"][0]["reason"],

@@ -133,6 +133,7 @@ impl SafeRequest {
                     acknowledge_dream_review_token: request
                         .acknowledge_dream_review_token
                         .as_deref(),
+                    confirmed_by_event: request.confirmed_by_event,
                 },
             ),
             Self::Reject(request) => mutation_request_hash(
@@ -167,6 +168,9 @@ struct SafeApproveHashBody<'a> {
     expected_version: i64,
     acknowledge_pattern: Option<&'a str>,
     acknowledge_dream_review_token: Option<&'a str>,
+    /// Omitted when absent so pre-GH-1153 request hashes stay replayable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirmed_by_event: Option<i64>,
 }
 
 impl CredentialFreeMutationBody for SafeApproveHashBody<'_> {}
@@ -439,13 +443,26 @@ fn execute_safe_review_on_connection(
     })?;
     let mut meta = ReviewMeta::single(REVIEW_ACTOR);
     meta.reason = Some(request.reason().to_string());
-    let apply_outcome = apply_safe_action(&tx, id, &request, &meta).map_err(|_| {
-        safe_error(
-            StatusCode::CONFLICT,
-            "candidate_review_rejected",
-            "candidate review action was rejected",
-            Some(&identity.operation_id),
-        )
+    if let SafeRequest::Approve(approve) = &request {
+        meta.confirmation_event_id = approve.confirmed_by_event;
+    }
+    let apply_outcome = apply_safe_action(&tx, id, &request, &meta).map_err(|error| {
+        // GH-1153 citation failures keep their stable rule name.
+        let message = error.to_string();
+        match super::candidate_review::confirmation_error_code(&message) {
+            Some(code) => safe_error(
+                StatusCode::CONFLICT,
+                code,
+                "cited confirmation event was rejected",
+                Some(&identity.operation_id),
+            ),
+            None => safe_error(
+                StatusCode::CONFLICT,
+                "candidate_review_rejected",
+                "candidate review action was rejected",
+                Some(&identity.operation_id),
+            ),
+        }
     })?;
     let (after_status, version): (String, i64) = tx
         .query_row(

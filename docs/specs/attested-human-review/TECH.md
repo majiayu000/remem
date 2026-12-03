@@ -1,6 +1,6 @@
 # Attested Human Review — Technical Contract
 
-Status: Current contract (spec; implementation pending)
+Status: Current contract; implemented for remem 0.7.17 (unreleased)
 
 Refs #1153. Product contract: `PRODUCT.md`. Extends `legacy-unverified-context/`
 (G2) with one confidence proof arm, parallel to the GH-1105 summary proof.
@@ -114,6 +114,29 @@ so the agent does not have to look it up.
 - Attested but missing validity start, with dangling evidence, or a topic-keyed
   decision lacking state identity: still excluded.
 - Migration on a fixture copy: zero classification changes.
+
+## Implementation notes
+
+- The citation column is declared `REFERENCES captured_events(id) ON DELETE
+  SET NULL`, like the other `captured_events` references, so event cleanup is
+  never blocked by a citation. A deleted event clears the citation and the
+  verifier fails closed on the next read, as the Behavior section requires.
+- `approve_batch` rejects a citation with
+  `confirmation_event_batch_unsupported` instead of dropping it silently.
+- remem has no MCP approve or pending-list tool today, so the citation is
+  accepted on the CLI and HTTP routes only; adding MCP review tools is a
+  separate change.
+- `remem review list` reads the current session from `CLAUDE_CODE_SESSION_ID`
+  (Claude Code) or `CODEX_THREAD_ID` (Codex) and says so when neither is set.
+- `remem status` reports the counts under `review_queue.attestation`;
+  `remem doctor` appends them to the Review queue check.
+- The new `--confirmed-by-event` flag changes the `remem review approve` and
+  `remem review help` CLI identities. The new `confirmed_by_event` request
+  field changes the shared `src/api` wire catalog that every REST handler hash
+  includes, so 65 published REST identities change while the router hash stays
+  the same. All of these are recorded in `retired_surfaces` of
+  `docs/specs/GH969/surface-manifest.json`, as #934 and #1149 did. The routes
+  themselves remain; the only wire change is the added optional field.
 
 ## Rollout
 
