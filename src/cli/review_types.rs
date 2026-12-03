@@ -13,6 +13,10 @@ pub(in crate::cli) enum ReviewAction {
         acknowledge_pattern: Option<String>,
         #[arg(long = "acknowledge-dream-review-token")]
         acknowledge_dream_review_token: Option<String>,
+        /// Captured `user_prompt_submit` event id of the user message that
+        /// confirmed this candidate (GH-1153 chat confirmation).
+        #[arg(long = "confirmed-by-event")]
+        confirmed_by_event: Option<i64>,
         id: i64,
     },
     Discard {
@@ -124,8 +128,10 @@ mod tests {
                 id,
                 acknowledge_pattern,
                 acknowledge_dream_review_token,
+                confirmed_by_event,
             } => {
                 assert_eq!(id, 42);
+                assert_eq!(confirmed_by_event, None);
                 assert_eq!(
                     acknowledge_pattern.as_deref(),
                     Some("override_previous_instructions")
@@ -135,6 +141,20 @@ mod tests {
                     Some("sha256:reviewed")
                 );
             }
+            _ => panic!("expected approve action"),
+        }
+    }
+
+    #[test]
+    fn approve_parses_confirmed_by_event() {
+        let parsed =
+            ReviewParser::parse_from(["review", "approve", "--confirmed-by-event", "7", "42"]);
+        match parsed.action {
+            ReviewAction::Approve {
+                id,
+                confirmed_by_event,
+                ..
+            } => assert_eq!((id, confirmed_by_event), (42, Some(7))),
             _ => panic!("expected approve action"),
         }
     }

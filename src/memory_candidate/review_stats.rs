@@ -23,6 +23,16 @@ pub(crate) struct ReviewQueueStats {
     pub resolved_7d: i64,
     pub projects: Vec<ReviewQueueProjectStats>,
     pub block_reasons: Vec<ReviewQueueBlockReason>,
+    pub attestation: ReviewAttestationStats,
+}
+
+/// GH-1153: approved candidates split by review attestation, and active
+/// memories that are current only through the chat-confirmation proof arm.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ReviewAttestationStats {
+    pub approved_attested: i64,
+    pub approved_unattested: i64,
+    pub admitted_via_chat_confirmation_proof: i64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +89,7 @@ pub(crate) fn query_review_queue_stats(
 
     let projects = query_project_stats(conn, now_epoch, week_ago)?;
     let block_reasons = query_block_reasons(conn, None)?;
+    let attestation = query_review_attestation_stats(conn, now_epoch)?;
 
     Ok(ReviewQueueStats {
         pending_total,
@@ -88,6 +99,28 @@ pub(crate) fn query_review_queue_stats(
         resolved_7d,
         projects,
         block_reasons,
+        attestation,
+    })
+}
+
+/// Unknown attestation values count as unattested, matching the G2 verifier.
+pub(crate) fn query_review_attestation_stats(
+    conn: &Connection,
+    now_epoch: i64,
+) -> Result<ReviewAttestationStats> {
+    let (approved_attested, approved_unattested) = conn.query_row(
+        "SELECT COALESCE(SUM(CASE WHEN review_attestation = ?1 THEN 1 ELSE 0 END), 0),
+                COALESCE(SUM(CASE WHEN review_attestation IS NULL OR review_attestation <> ?1
+                                  THEN 1 ELSE 0 END), 0)
+         FROM memory_candidates WHERE review_status = 'approved'",
+        params![super::review::CHAT_CONFIRMATION_V1],
+        |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+    )?;
+    Ok(ReviewAttestationStats {
+        approved_attested,
+        approved_unattested,
+        admitted_via_chat_confirmation_proof:
+            crate::truth::count_chat_confirmation_proof_admissions(conn, now_epoch)?,
     })
 }
 

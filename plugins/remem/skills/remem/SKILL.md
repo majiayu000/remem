@@ -40,6 +40,24 @@ For project memories, pass `project` as the active repo/workspace path and pass
 `branch` when it is known. Use `scope: "global"` only for explicit cross-project
 user preferences.
 
+## Reviewing Candidates
+
+Pending memory candidates need review before they reach live context.
+
+- Run `remem review list` and show the user each candidate's full text before
+  approving it. The list also prints the latest captured user-message event id
+  for the current Claude Code or Codex session.
+- Approve only after the user explicitly confirms in their own message, then
+  cite that message: `remem review approve <id> --confirmed-by-event <event_id>`.
+  One message may confirm at most 20 candidates, and the approval must happen
+  within 2 hours of it.
+- Never cite a message the user did not write about these candidates, and never
+  approve on the user's behalf without a confirmation. An approval without
+  `--confirmed-by-event` still works, but it stays unattested and low-confidence
+  candidates remain out of live context.
+- Do not use `approve-batch` for candidates the user confirmed in chat; batch
+  approvals cannot carry a confirmation.
+
 ## Activation
 
 The plugin exposes MCP tools as soon as Codex loads `.mcp.json` and the runtime

@@ -71,6 +71,7 @@ pub(crate) fn approve_candidate_in_transaction(
         return Ok(None);
     };
     let acknowledgement = approval_acknowledgement(&row, acknowledged_pattern_id)?;
+    super::attestation::ensure_confirmation_event(conn, &row, meta)?;
     let promotion_context = dream_promotion_context(conn, &row, acknowledged_dream_review_token)?;
     if let Some(restore) = &promotion_context.backfill_restore {
         // GH-990: stock-backfill candidates restore the retired pre-v076
@@ -404,14 +405,17 @@ fn apply_backfill_restore_mutation(
     conn.execute(
         "UPDATE memory_candidates
          SET updated_at_epoch = ?1, review_actor = ?2, reviewed_at_epoch = ?1,
-             review_action_source = ?3, review_batch_id = ?4, review_reason = ?5
-         WHERE id = ?6",
+             review_action_source = ?3, review_batch_id = ?4, review_reason = ?5,
+             review_attestation = ?6, review_confirmation_event_id = ?7
+         WHERE id = ?8",
         params![
             now,
             meta.actor,
             meta.action_source.as_str(),
             meta.batch_id,
             meta.reason,
+            attestation_str(meta),
+            meta.confirmation_event_id,
             row.id
         ],
     )?;
@@ -620,20 +624,16 @@ pub(super) fn promote_row(
         route.topic_domain = pack_route.topic_domain;
         route.routing_reason = pack_route.routing_reason;
     }
-    let review_binding = crate::memory::activation::payload_sha256(&[
+    let review_binding = super::review_binding_sha256(
         &meta.actor,
         meta.action_source.as_str(),
-        meta.batch_id.as_deref().unwrap_or(""),
-        meta.reason.as_deref().unwrap_or(""),
+        meta.batch_id.as_deref(),
+        meta.reason.as_deref(),
         review_status,
-        acknowledgement
-            .map(|value| value.pattern_id.as_str())
-            .unwrap_or(""),
-        &acknowledgement
-            .map(|value| value.pattern_version)
-            .unwrap_or_default()
-            .to_string(),
-    ]);
+        acknowledgement.map(|value| value.pattern_id.as_str()),
+        acknowledgement.map(|value| value.pattern_version),
+        meta.confirmation_event_id,
+    );
     let outcome = promote_candidate_to_memory_with_route_and_policy(
         conn,
         None,
@@ -658,14 +658,17 @@ pub(super) fn promote_row(
     conn.execute(
         "UPDATE memory_candidates
          SET updated_at_epoch = ?1, review_actor = ?2, reviewed_at_epoch = ?1,
-             review_action_source = ?3, review_batch_id = ?4, review_reason = ?5
-         WHERE id = ?6",
+             review_action_source = ?3, review_batch_id = ?4, review_reason = ?5,
+             review_attestation = ?6, review_confirmation_event_id = ?7
+         WHERE id = ?8",
         params![
             now,
             meta.actor,
             meta.action_source.as_str(),
             meta.batch_id,
             meta.reason,
+            attestation_str(meta),
+            meta.confirmation_event_id,
             row.id
         ],
     )?;
@@ -703,6 +706,11 @@ pub(super) fn promote_row(
         promoted: outcome.promoted,
         superseded_ids: outcome.superseded_ids,
     })
+}
+
+fn attestation_str(meta: &ReviewMeta) -> Option<&'static str> {
+    meta.confirmation_event_id
+        .map(|_| super::CHAT_CONFIRMATION_V1)
 }
 
 fn parse_row_trust(row: &CandidateRow) -> Result<SourceTrustClass> {

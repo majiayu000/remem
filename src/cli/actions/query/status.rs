@@ -256,6 +256,13 @@ fn load_status_report() -> Result<StatusReport> {
                     example_ids: reason.example_ids,
                 })
                 .collect(),
+            attestation: ReviewAttestationStatus {
+                approved_attested: review_queue.attestation.approved_attested,
+                approved_unattested: review_queue.attestation.approved_unattested,
+                admitted_via_chat_confirmation_proof: review_queue
+                    .attestation
+                    .admitted_via_chat_confirmation_proof,
+            },
         },
         candidate_promotion: candidate_promotion
             .into_iter()
@@ -601,6 +608,13 @@ fn print_status_report(report: &StatusReport) {
     println!(
         "  7d inflow:    {:>6} vs resolved {}",
         report.review_queue.inflow_7d, report.review_queue.resolved_7d
+    );
+    let attestation = &report.review_queue.attestation;
+    println!(
+        "  Approved:     {:>6} attested, {} unattested; {} admitted via chat-confirmation proof",
+        attestation.approved_attested,
+        attestation.approved_unattested,
+        attestation.admitted_via_chat_confirmation_proof
     );
     for reason in report.review_queue.block_reasons.iter().take(5) {
         println!(

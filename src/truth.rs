@@ -40,6 +40,8 @@ pub use types::{
 };
 pub use visibility::{
     admit_for_current_context, admit_for_historical_context, admit_many_for_current_context,
-    classify_memories, classify_memory, current_context_gate_mode, CurrentContextGateMode,
-    MemoryVisibility, MemoryVisibilityClass, MemoryVisibilityReason, CURRENT_CONFIDENCE_FLOOR,
+    classify_memories, classify_memories_with_proof_arms, classify_memory, confidence_proof_arm,
+    count_chat_confirmation_proof_admissions, current_context_gate_mode, ConfidenceProofArm,
+    CurrentContextGateMode, MemoryVisibility, MemoryVisibilityClass, MemoryVisibilityReason,
+    CURRENT_CONFIDENCE_FLOOR,
 };

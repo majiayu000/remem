@@ -16,6 +16,7 @@ pub(in crate::cli) fn run_review(action: ReviewAction) -> Result<()> {
                 println!("No pending memory candidates.");
                 return Ok(());
             }
+            println!("{}", confirmation_hint(&conn)?);
             println!("Pending memory candidates ({}):", rows.len());
             for row in rows {
                 let project = row.project.as_deref().unwrap_or("<unknown project>");
@@ -104,26 +105,28 @@ pub(in crate::cli) fn run_review(action: ReviewAction) -> Result<()> {
             id,
             acknowledge_pattern,
             acknowledge_dream_review_token,
+            confirmed_by_event,
         } => {
-            let approved = match (
+            if acknowledge_dream_review_token.is_some() && acknowledge_pattern.is_none() {
+                bail!("--acknowledge-dream-review-token requires --acknowledge-pattern");
+            }
+            let approved = review::approve_candidate_cited(
+                &mut conn,
+                id,
                 acknowledge_pattern.as_deref(),
                 acknowledge_dream_review_token.as_deref(),
-            ) {
-                (Some(pattern), Some(review_token)) => {
-                    review::approve_candidate_with_dream_ack(&mut conn, id, pattern, review_token)?
-                }
-                (Some(pattern), None) => {
-                    review::approve_candidate_with_ack(&mut conn, id, pattern)?
-                }
-                (None, Some(_)) => {
-                    bail!("--acknowledge-dream-review-token requires --acknowledge-pattern")
-                }
-                (None, None) => review::approve_candidate(&mut conn, id)?,
-            };
+                confirmed_by_event,
+            )?;
             let Some(memory_id) = approved else {
                 bail!("candidate {} not found", id);
             };
-            println!("Approved candidate {}; promoted memory {}.", id, memory_id);
+            match confirmed_by_event {
+                Some(event_id) => println!(
+                    "Approved candidate {}; promoted memory {}; confirmed by user message event {}.",
+                    id, memory_id, event_id
+                ),
+                None => println!("Approved candidate {}; promoted memory {}.", id, memory_id),
+            }
         }
         ReviewAction::Discard { id } => {
             if review::discard_candidate(&conn, id)? {
@@ -224,6 +227,42 @@ pub(in crate::cli) fn run_review(action: ReviewAction) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Host session of the agent shell running this command, when the host
+/// exports it: Claude Code sets `CLAUDE_CODE_SESSION_ID`, Codex sets
+/// `CODEX_THREAD_ID`.
+fn current_host_session() -> Option<(&'static str, String)> {
+    [
+        ("claude-code", "CLAUDE_CODE_SESSION_ID"),
+        ("codex-cli", "CODEX_THREAD_ID"),
+    ]
+    .into_iter()
+    .find_map(|(host, key)| {
+        std::env::var(key)
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .map(|value| (host, value))
+    })
+}
+
+/// GH-1153: the event id an agent cites with `--confirmed-by-event` after the
+/// user confirms candidates in chat.
+fn confirmation_hint(conn: &rusqlite::Connection) -> Result<String> {
+    let Some((host, session_id)) = current_host_session() else {
+        return Ok("Confirmation event: current session unknown (no CLAUDE_CODE_SESSION_ID or CODEX_THREAD_ID); approve with --confirmed-by-event only after the user confirms, citing that message's captured event id.".to_string());
+    };
+    Ok(
+        match review::latest_user_prompt_event(conn, host, &session_id)? {
+            Some((event_id, _)) => format!(
+                "Confirmation event: latest user message in this {host} session is event {event_id}; after the user confirms a candidate, approve it with --confirmed-by-event <id of that message>."
+            ),
+            None => format!(
+                "Confirmation event: no captured user message for this {host} session yet; approvals without --confirmed-by-event stay unattested."
+            ),
+        },
+    )
 }
 
 fn batch_filter_from_args(args: ReviewBatchFilterArgs) -> BatchFilter {

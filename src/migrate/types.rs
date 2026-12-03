@@ -485,6 +485,11 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         name: "ai_usage_observation",
         sql: include_str!("../migrations/v096_ai_usage_observation.sql"),
     },
+    Migration {
+        version: 97,
+        name: "candidate_review_attestation",
+        sql: include_str!("../migrations/v097_candidate_review_attestation.sql"),
+    },
 ];
 
 pub(crate) const OLD_BASELINE_VERSION: i64 = 13;

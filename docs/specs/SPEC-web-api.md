@@ -363,9 +363,18 @@ All normal control-flow errors use:
 }
 ```
 
+Either approve route may also carry `confirmed_by_event`, the captured
+`user_prompt_submit` event id of the user's chat confirmation (GH-1153,
+`attested-human-review/`). A citation that fails a rule is rejected with `409`
+and the rule name: `confirmation_event_missing`,
+`confirmation_event_not_user_prompt`, `confirmation_event_wrong_project`,
+`confirmation_event_before_candidate`, `confirmation_event_expired`, or
+`confirmation_event_cap_reached`.
+
 Candidate review errors include `not_found`, `candidate_not_pending`,
 `candidate_quarantined`, `candidate_acknowledgement_invalid`,
-`candidate_edit_invalid`, and `candidate_review_failed`.
+`candidate_edit_invalid`, `candidate_review_failed`, and the confirmation
+rule names above.
 
 ### GH-880 safe candidate review
 

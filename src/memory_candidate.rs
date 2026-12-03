@@ -11,6 +11,7 @@ use crate::memory::poisoning::{
 
 mod apply;
 mod auto_promote;
+mod chat_confirmation_proof;
 mod current_proof;
 mod evidence_binding;
 mod fact_extract;
@@ -28,6 +29,7 @@ use apply::{
 };
 pub(crate) use auto_promote::contains_unsafe_memory_marker;
 use auto_promote::{candidate_promotion_decision, CandidatePromotionDecision};
+pub(crate) use chat_confirmation_proof::chat_confirmation_confidence_proofs;
 pub(crate) use current_proof::summary_current_confidence_proofs;
 use evidence_binding::SummaryEvidenceResolver;
 use parse::{normalize_memory_type, normalize_scope, normalize_topic_key};

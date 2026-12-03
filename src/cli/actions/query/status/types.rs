@@ -154,6 +154,15 @@ pub(super) struct ReviewQueueStatus {
     pub resolved_7d: i64,
     pub projects: Vec<ReviewQueueProjectStatus>,
     pub block_reasons: Vec<ReviewQueueBlockReasonStatus>,
+    pub attestation: ReviewAttestationStatus,
+}
+
+/// GH-1153: approved candidates by review attestation.
+#[derive(Debug, Clone, Serialize)]
+pub(super) struct ReviewAttestationStatus {
+    pub approved_attested: i64,
+    pub approved_unattested: i64,
+    pub admitted_via_chat_confirmation_proof: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
