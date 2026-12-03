@@ -83,10 +83,65 @@ pub(super) fn fetch_bounded_ranked_where<T>(
     fetch: impl FnOnce(i64) -> Result<Vec<T>>,
     memory_id: impl Fn(&T) -> i64,
     as_of_epoch: i64,
-    mut additionally_admitted: impl FnMut(&mut T) -> Result<bool>,
+    additionally_admitted: impl FnMut(&mut T) -> Result<bool>,
 ) -> Result<Vec<T>> {
+    let window = fetch_bounded_ranked_window(
+        conn,
+        target,
+        initial_limit,
+        fetch,
+        memory_id,
+        as_of_epoch,
+        additionally_admitted,
+    )?;
+    if let Some(shortfall) = window.shortfall {
+        anyhow::bail!("{shortfall}");
+    }
+    Ok(window.rows)
+}
+
+/// A scanned ranked window. `shortfall` is set when the scan budget ran out
+/// before `target` rows passed every admission gate while more ranked rows
+/// remained unscanned; `rows` then holds the whole scanned window.
+pub(super) struct BoundedRankedWindow<T> {
+    pub(super) rows: Vec<T>,
+    pub(super) shortfall: Option<ScanShortfall>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ScanShortfall {
+    pub(super) scanned: i64,
+    pub(super) admitted: usize,
+    pub(super) target: usize,
+}
+
+impl std::fmt::Display for ScanShortfall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "G2 ranked scan budget exhausted after {} rows without finding {} eligible rows (found {})",
+            self.scanned, self.target, self.admitted
+        )
+    }
+}
+
+/// Same scan as [`fetch_bounded_ranked_where`], but a budget shortfall is
+/// reported to the caller instead of failing, for readers where fewer than
+/// `target` rows is a valid (and separately logged) result.
+pub(super) fn fetch_bounded_ranked_window<T>(
+    conn: &Connection,
+    target: usize,
+    initial_limit: i64,
+    fetch: impl FnOnce(i64) -> Result<Vec<T>>,
+    memory_id: impl Fn(&T) -> i64,
+    as_of_epoch: i64,
+    mut additionally_admitted: impl FnMut(&mut T) -> Result<bool>,
+) -> Result<BoundedRankedWindow<T>> {
     if target == 0 {
-        return Ok(Vec::new());
+        return Ok(BoundedRankedWindow {
+            rows: Vec::new(),
+            shortfall: None,
+        });
     }
     let page_size = initial_limit.max(target as i64).clamp(32, 256);
     let scan_limit = page_size
@@ -111,13 +166,13 @@ pub(super) fn fetch_bounded_ranked_where<T>(
             }
         }
     }
-    if admitted_count < target && !source_exhausted {
-        anyhow::bail!(
-            "G2 ranked scan budget exhausted after {scan_limit} rows without finding {target} eligible rows"
-        );
-    }
+    let shortfall = (admitted_count < target && !source_exhausted).then_some(ScanShortfall {
+        scanned: scan_limit,
+        admitted: admitted_count,
+        target,
+    });
     rows.truncate(prefix_len);
-    Ok(rows)
+    Ok(BoundedRankedWindow { rows, shortfall })
 }
 
 #[cfg(test)]
@@ -194,6 +249,57 @@ mod tests {
         )
         .expect_err("missing rows must exhaust the bounded scan");
 
+        assert!(error.to_string().contains("scan budget exhausted"));
+    }
+
+    #[test]
+    fn bounded_window_reports_shortfall_instead_of_failing() {
+        let conn = Connection::open_in_memory().expect("in-memory connection");
+        super::super::tests::setup_context_schema(&conn);
+        for id in [3_i64, 9] {
+            super::super::tests::insert_memory(
+                &conn,
+                id,
+                "demo/project",
+                Some(&format!("short-{id}")),
+                "bugfix",
+                &format!("memory {id}"),
+                "body",
+                1_710_000_000,
+            );
+        }
+        let source = (1_i64..=600).collect::<Vec<_>>();
+        let window = fetch_bounded_ranked_window(
+            &conn,
+            4,
+            4,
+            |limit| Ok(source.iter().take(limit as usize).copied().collect()),
+            |id| *id,
+            1_710_000_000,
+            |_| Ok(true),
+        )
+        .expect("short window is not an error");
+
+        assert_eq!(
+            window.shortfall,
+            Some(ScanShortfall {
+                scanned: 512,
+                admitted: 2,
+                target: 4,
+            })
+        );
+        assert_eq!(window.rows.len(), 512);
+
+        let error = fetch_bounded_ranked_where(
+            &conn,
+            4,
+            4,
+            |limit| Ok(source.iter().take(limit as usize).copied().collect()),
+            |id| *id,
+            1_710_000_000,
+            |_| Ok(true),
+        )
+        .expect_err("strict readers keep failing closed");
         assert!(error.to_string().contains("scan budget exhausted"));
     }
 }

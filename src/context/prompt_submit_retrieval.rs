@@ -64,7 +64,7 @@ pub(super) fn retrieve(
     let mut poisoning_safe_ids = HashSet::new();
     let mut detail_poisoning_drops = HashSet::new();
     let mut detail_read_tokens = HashMap::new();
-    let memories = super::g2_backfill::fetch_bounded_ranked_where(
+    let window = super::g2_backfill::fetch_bounded_ranked_window(
         conn,
         target as usize,
         target,
@@ -105,6 +105,16 @@ pub(super) fn retrieve(
             Ok(true)
         },
     )?;
+    // A short prompt-time hint list is a valid result: return the rows that
+    // passed every gate and log the shortfall at error level so it stays
+    // diagnosable, instead of failing the whole UserPromptSubmit hook.
+    if let Some(shortfall) = window.shortfall {
+        crate::log::error(
+            "prompt-submit",
+            &format!("{shortfall}; returning the admitted rows project={project}"),
+        );
+    }
+    let memories = window.rows;
     Ok(PromptRetrieval {
         memories,
         poisoning_safe_ids,
@@ -168,6 +178,51 @@ mod tests {
 
         assert_eq!(rows.len(), 5);
         assert_eq!(rows.last().map(|memory| memory.id), Some(safe_id));
+        Ok(())
+    }
+
+    #[test]
+    fn legacy_heavy_window_returns_short_result_instead_of_failing() -> Result<()> {
+        let _data_dir =
+            crate::db::test_support::ScopedTestDataDir::new("prompt-submit-short-window");
+        let conn = Connection::open_in_memory()?;
+        crate::migrate::run_migrations(&conn)?;
+        let project = "/tmp/remem-prompt-short-window";
+        let mut current_id = None;
+        for index in 0..560 {
+            let id = crate::memory::insert_memory(
+                &conn,
+                Some("seed-session"),
+                project,
+                None,
+                &format!("Deploy pipeline note {index}"),
+                &format!("Deploy the agent pipeline to the test environment, step {index}."),
+                "discovery",
+                None,
+            )?;
+            if index == 555 {
+                conn.execute(
+                    "UPDATE memories SET source_trust_class = 'user_prompt' WHERE id = ?1",
+                    [id],
+                )?;
+                current_id = Some(id);
+            }
+        }
+
+        let rows = retrieve(
+            &conn,
+            project,
+            "How do I deploy the agent pipeline to the test environment?",
+            None,
+            &[],
+            4,
+            chrono::Utc::now().timestamp(),
+            &HashSet::new(),
+        )?;
+
+        let current_id = current_id.expect("current memory seeded");
+        assert!(rows.poisoning_safe_ids.contains(&current_id));
+        assert_eq!(rows.poisoning_safe_ids.len(), 1);
         Ok(())
     }
 
