@@ -22,50 +22,66 @@ actually read and approved has no more standing than one nobody reviewed.
 
 ## Decision
 
-Human review outranks automatic promotion, **only when remem can attest that a
-person performed it.** Unattested approvals keep today's treatment.
+Human review outranks automatic promotion, **only when remem can tie the
+approval to something the person actually said.** People do not run an
+interactive review terminal; they talk to their agent. The human signal remem
+already captures is the user's own message, recorded by the host's
+`UserPromptSubmit` hook as a `user_prompt_submit` captured event. Unattested
+approvals keep today's treatment.
 
 ## Behavior
 
-- A single-candidate approval made in an interactive terminal, where the
-  reviewer is shown the candidate and retypes its id to confirm, is recorded as
-  human-attested.
-- Everything else is recorded as unattested: batch approval, the HTTP and web
-  console routes, MCP, and any CLI call whose stdin or stdout is not a terminal
-  (which covers agent shells such as Claude Code and Codex). A non-interactive
-  `approve` keeps working exactly as today; it just carries no attestation.
-- In G2, a human-attested approval may satisfy the 0.80 confidence check in
+- An agent shows the user one or more candidates in the conversation. When the
+  user confirms ("记下来", "yes, keep those"), the agent approves each candidate
+  and cites the captured event id of that user message:
+  `remem review approve <id> --confirmed-by-event <event_id>` (and the same
+  field on the MCP/HTTP approve routes).
+- remem records the approval as chat-confirmed only when the cited event is a
+  `user_prompt_submit` event in the candidate's project, was created after the
+  candidate, and the approval happens within 2 hours of that message. One user
+  message may confirm at most 20 candidates; further approvals citing it fail.
+  A citation that fails any check rejects the approval with the exact reason;
+  approving without a citation still works and is recorded as unattested.
+- In G2, a chat-confirmed approval may satisfy the 0.80 confidence check in
   place of the numeric score. Nothing else is relaxed: provenance must still
   resolve to captured events, validity start must exist, topic-keyed mutable
   types still need state identity, and lifecycle, suppression, and
-  injection-time poisoning checks still apply.
+  injection-time poisoning checks still apply. G2 re-verifies the citation at
+  read time; if the event is gone (cleanup, retention) the proof is gone.
 - The proof belongs to the approved content. If a later write (Dream merge,
   consolidation, edit, recovery) replaces the memory, the proof no longer
   applies and the row falls back to ordinary G2.
-- Existing approvals, including the 10-27..29 batch, are not backfilled and stay
-  unattested. Re-reviewing them is a separate, interactive follow-up, never a
-  bulk operation (consistent with the #674 non-goal).
+- Batch approval never carries a citation. Existing approvals, including the
+  10-27..29 batch, are not backfilled and stay unattested.
 - `remem doctor` and `remem status` report approved candidates split by
   attestation, so the size of the unattested population is visible.
 
 ## Non-goals
 
-- Proving identity. Attestation shows an interactive terminal and a typed
-  confirmation, not who typed it. An agent that drives a pseudo-terminal can
-  defeat it; the contract raises the bar for ordinary agent shells and records
-  what happened, it does not claim more.
-- Attesting web-console approvals in v1. A browser click is as reachable by
-  browser automation as an HTTP call; a stronger console proof needs its own
-  design.
+- Proving identity or intent. A cited message shows the user said something in
+  that project at that time, not which candidates they meant. The 2-hour window
+  and the per-message cap bound misuse; they do not prevent an agent from citing
+  an unrelated message. remem records the citation so it can be audited.
+- Resisting deliberate forgery. An agent running as the user can invoke the
+  hook binary and insert a fake `user_prompt_submit` event. This contract
+  raises the bar for ordinary agent behavior and leaves an audit trail; it does
+  not defend against an agent that sets out to deceive.
+- Requiring the candidate text to appear earlier in the transcript. Tool output
+  capture is lossy (read-only shell output is dropped), so that check would
+  reject real confirmations.
 - Changing the 0.80 floor, the summary gate, or GH-1105.
 
 ## Acceptance
 
-- An interactive single approval with the correct retyped id produces an
-  admitted memory despite confidence 0.74, when every other G2 check passes.
-- The same approval with a mistyped id is not recorded (no state change).
-- Non-TTY CLI, batch, HTTP, and MCP approvals produce unattested rows that G2
-  still excludes at 0.74.
+- Approving with a valid cited user message produces an admitted memory
+  despite confidence 0.74, when every other G2 check passes.
+- Citing a non-user event, another project's message, a message older than the
+  candidate, a message more than 2 hours before the approval, or a message
+  already cited by 20 approvals is rejected with a specific reason and no state
+  change.
+- Approvals without a citation, and batch approvals, stay unattested and G2
+  still excludes them at 0.74.
+- Removing the cited event voids the proof on the next read.
 - An attested memory rewritten by a later route loses the proof.
 - A row failing any non-confidence check stays excluded even when attested.
 - No existing row changes classification after the migration.
