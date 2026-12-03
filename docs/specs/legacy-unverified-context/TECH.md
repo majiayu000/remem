@@ -15,8 +15,8 @@ visible. Other G2 and downstream suppression/poisoning checks remain unchanged.
 
 Refs #1017, #1029, #1105.
 
-GH-1153 adds a parallel read-only verifier for human-attested single approvals
-(`attested-human-review/TECH.md`). It runs on `ConfidenceBelowFloor` rows the
+GH-1153 adds a parallel read-only verifier for single approvals that cite a
+captured user message (`attested-human-review/TECH.md`). It runs on `ConfidenceBelowFloor` rows the
 summary verifier did not prove, binds to the approving `candidate_promotion`
 receipt, and likewise replaces only the numeric confidence check.
 

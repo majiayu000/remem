@@ -16,10 +16,9 @@ Refs #1017, #1105.
 
 ## Human-attested review amendment (GH-1153)
 
-A second confidence proof arm admits a single approval made in an interactive
-terminal with a retyped candidate id (`attested-human-review/`). Unattested
-manual approvals, including batch, HTTP/web console, MCP, and non-TTY CLI
-approvals, remain excluded by the 0.80 floor as above. The arm replaces only
+A second confidence proof arm admits a single approval that cites the user's
+own captured chat message (`attested-human-review/`). Uncited and batch manual
+approvals remain excluded by the 0.80 floor as above. The arm replaces only
 the numeric confidence check; every other boundary here still applies.
 
 Implementation status: Accepted and merged in PR #1019 on 2026-08-15. The
