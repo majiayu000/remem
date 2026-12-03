@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.16] - Unreleased
+
+### Fixed
+
+- Return the admitted prompt-time memories when the bounded G2 scan finds fewer than the target, logging the shortfall at error level, instead of failing the whole UserPromptSubmit hook. SessionStart and other strict readers still fail closed.
+
 ## [0.7.15] - Unreleased
 
 ### Fixed
