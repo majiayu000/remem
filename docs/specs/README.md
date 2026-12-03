@@ -118,6 +118,7 @@ The CI lifecycle guard enforces the highest-risk parts of this flow. See
 | `workstream-identity-continuity/` | Current contract | Canonical identity across title drift, aliases, and rename chains; automatic mutation requires unique specific continuity and abstains for broad or ambiguous matches while preserving read-only fuzzy lookup. Refs #603, #1103. |
 
 | `legacy-unverified-context/` | Current contract | Read-only trust/visibility projection, recovery labels, CurrentTruth/SessionStart quarantine boundary, and a batched summary confidence proof that preserves all other trust/lifecycle checks. Refs #1017, #1105. |
+| `attested-human-review/` | Current contract | Single approvals that cite the user's own captured `user_prompt_submit` message (same project, after the candidate, within 2 hours, at most 20 per message) may satisfy G2's 0.80 confidence check; uncited and batch approvals stay unattested. No backfill. Spec only; implementation pending. Refs #1153. |
 
 ## Top-Level Specs
 
