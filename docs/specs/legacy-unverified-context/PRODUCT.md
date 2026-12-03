@@ -14,6 +14,14 @@ existing boundaries. No unverified historical row is backfilled or rewritten.
 
 Refs #1017, #1105.
 
+## Human-attested review amendment (GH-1153)
+
+A second confidence proof arm admits a single approval made in an interactive
+terminal with a retyped candidate id (`attested-human-review/`). Unattested
+manual approvals, including batch, HTTP/web console, MCP, and non-TTY CLI
+approvals, remain excluded by the 0.80 floor as above. The arm replaces only
+the numeric confidence check; every other boundary here still applies.
+
 Implementation status: Accepted and merged in PR #1019 on 2026-08-15. The
 copied-production-database validation and the focused #1017 acceptance audit
 are complete.
