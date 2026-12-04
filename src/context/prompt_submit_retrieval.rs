@@ -64,45 +64,63 @@ pub(super) fn retrieve(
     let mut poisoning_safe_ids = HashSet::new();
     let mut detail_poisoning_drops = HashSet::new();
     let mut detail_read_tokens = HashMap::new();
-    let window = super::g2_backfill::fetch_bounded_ranked_window(
+    let rank = |limit: i64| {
+        super::hybrid_context::query_hybrid_context_memories(
+            conn,
+            project,
+            prompt,
+            branch,
+            excluded_types,
+            limit,
+            true,
+        )
+    };
+    let mut admit = |memory: &mut Memory| -> Result<bool> {
+        if already_injected.contains(&memory.id) {
+            return Ok(false);
+        }
+        if !super::poisoning::should_inject_memory(conn, memory, "prompt_submit")? {
+            return Ok(false);
+        }
+        let detail_payload = exact_memory_detail_payload(conn, memory.id)?;
+        if !super::poisoning::should_inject_memory_payload(
+            conn,
+            memory,
+            &detail_payload,
+            "prompt_submit_detail",
+        )? {
+            detail_poisoning_drops.insert(memory.id);
+            return Ok(false);
+        }
+        detail_read_tokens.insert(memory.id, detail_payload.chars().count().div_ceil(4).max(1));
+        poisoning_safe_ids.insert(memory.id);
+        Ok(true)
+    };
+    let mut window = super::g2_backfill::fetch_bounded_ranked_window(
         conn,
         target as usize,
         target,
         |limit| {
-            let mut memories = super::hybrid_context::query_hybrid_context_memories(
-                conn,
-                project,
-                prompt,
-                branch,
-                excluded_types,
-                limit,
-                true,
-            )?;
+            let mut memories = rank(limit)?;
             annotate_retrieval_batch(conn, &mut memories, prompt, project)?;
             Ok(memories)
         },
         |memory| memory.id,
         as_of_epoch,
+        &mut admit,
+    )?;
+    // Rows that fail G2 crowd the first window on stores with many
+    // unattested legacy approvals. Look past it once, annotating only the
+    // G2-eligible rows the gates actually inspect.
+    super::g2_backfill::extend_short_window(
+        conn,
+        &mut window,
+        rank,
+        |memory| memory.id,
+        as_of_epoch,
         |memory| {
-            if already_injected.contains(&memory.id) {
-                return Ok(false);
-            }
-            if !super::poisoning::should_inject_memory(conn, memory, "prompt_submit")? {
-                return Ok(false);
-            }
-            let detail_payload = exact_memory_detail_payload(conn, memory.id)?;
-            if !super::poisoning::should_inject_memory_payload(
-                conn,
-                memory,
-                &detail_payload,
-                "prompt_submit_detail",
-            )? {
-                detail_poisoning_drops.insert(memory.id);
-                return Ok(false);
-            }
-            detail_read_tokens.insert(memory.id, detail_payload.chars().count().div_ceil(4).max(1));
-            poisoning_safe_ids.insert(memory.id);
-            Ok(true)
+            annotate_retrieval_batch(conn, std::slice::from_mut(memory), prompt, project)?;
+            admit(memory)
         },
     )?;
     // A short prompt-time hint list is a valid result: return the rows that
@@ -223,6 +241,91 @@ mod tests {
         let current_id = current_id.expect("current memory seeded");
         assert!(rows.poisoning_safe_ids.contains(&current_id));
         assert_eq!(rows.poisoning_safe_ids.len(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn extended_pass_finds_current_rows_ranked_past_the_first_window() -> Result<()> {
+        let _data_dir =
+            crate::db::test_support::ScopedTestDataDir::new("prompt-submit-extended-window");
+        let conn = Connection::open_in_memory()?;
+        crate::migrate::run_migrations(&conn)?;
+        let project = "/tmp/remem-prompt-extended-window";
+        let prompt = "How do I deploy the agent pipeline to the test environment?";
+        for index in 0..700 {
+            crate::memory::insert_memory(
+                &conn,
+                Some("seed-session"),
+                project,
+                None,
+                &format!("Deploy pipeline note {index}"),
+                &format!("Deploy the agent pipeline to the test environment, step {index}."),
+                "discovery",
+                None,
+            )?;
+        }
+        let ranked = super::super::hybrid_context::query_hybrid_context_memories(
+            &conn,
+            project,
+            prompt,
+            None,
+            &[],
+            4096,
+            true,
+        )?;
+        assert!(
+            ranked.len() > 604,
+            "fixture must rank past the first window"
+        );
+        let deep_ids = ranked[600..604]
+            .iter()
+            .map(|memory| memory.id)
+            .collect::<Vec<_>>();
+        for id in &deep_ids {
+            conn.execute(
+                "UPDATE memories SET source_trust_class = 'user_prompt' WHERE id = ?1",
+                [id],
+            )?;
+        }
+        let reranked = super::super::hybrid_context::query_hybrid_context_memories(
+            &conn,
+            project,
+            prompt,
+            None,
+            &[],
+            512,
+            true,
+        )?;
+        assert!(
+            reranked.iter().all(|memory| !deep_ids.contains(&memory.id)),
+            "current rows must sit outside the first 512-row window"
+        );
+
+        let rows = retrieve(
+            &conn,
+            project,
+            prompt,
+            None,
+            &[],
+            4,
+            chrono::Utc::now().timestamp(),
+            &HashSet::new(),
+        )?;
+
+        let found = rows
+            .poisoning_safe_ids
+            .iter()
+            .copied()
+            .collect::<HashSet<_>>();
+        assert_eq!(found, deep_ids.iter().copied().collect::<HashSet<_>>());
+        assert_eq!(
+            rows.memories.len(),
+            512 + 4,
+            "only admitted deep rows are appended"
+        );
+        assert!(rows.memories[512..]
+            .iter()
+            .all(|memory| deep_ids.contains(&memory.id)));
         Ok(())
     }
 

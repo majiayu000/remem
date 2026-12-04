@@ -175,6 +175,64 @@ pub(super) fn fetch_bounded_ranked_window<T>(
     Ok(BoundedRankedWindow { rows, shortfall })
 }
 
+/// Ranked rows one extended pass may cover, counting the first window.
+pub(super) const EXTENDED_SCAN_ROWS: i64 = 4096;
+
+/// One bounded pass past a short window. `fetch` re-ranks up to
+/// [`EXTENDED_SCAN_ROWS`] rows; rows the first window already scanned are
+/// skipped, and only rows that pass G2 and every caller gate are appended, so
+/// the first window's drop audit is unchanged and deeper rejected rows are not
+/// returned. `admit` runs only on G2-eligible rows. The shortfall is cleared
+/// once `target` rows are admitted or the ranked source is exhausted.
+pub(super) fn extend_short_window<T>(
+    conn: &Connection,
+    window: &mut BoundedRankedWindow<T>,
+    fetch: impl FnOnce(i64) -> Result<Vec<T>>,
+    memory_id: impl Fn(&T) -> i64,
+    as_of_epoch: i64,
+    mut admit: impl FnMut(&mut T) -> Result<bool>,
+) -> Result<()> {
+    let Some(shortfall) = window.shortfall else {
+        return Ok(());
+    };
+    let scanned_ids = window
+        .rows
+        .iter()
+        .map(&memory_id)
+        .collect::<std::collections::HashSet<_>>();
+    let ranked = fetch(EXTENDED_SCAN_ROWS)?;
+    let source_exhausted = ranked.len() < EXTENDED_SCAN_ROWS as usize;
+    let fresh = ranked
+        .into_iter()
+        .filter(|row| !scanned_ids.contains(&memory_id(row)))
+        .collect::<Vec<_>>();
+    let fresh_ids = fresh.iter().map(&memory_id).collect::<Vec<_>>();
+    let visibility = crate::truth::admit_many_for_current_context(conn, &fresh_ids, as_of_epoch)?;
+    let mut admitted = shortfall.admitted;
+    let mut scanned = shortfall.scanned;
+    let mut reached_target = false;
+    for (id, mut row) in fresh_ids.into_iter().zip(fresh) {
+        scanned += 1;
+        let eligible = visibility
+            .get(&id)
+            .is_some_and(|visibility| visibility.current_context_eligible);
+        if eligible && admit(&mut row)? {
+            window.rows.push(row);
+            admitted += 1;
+            if admitted >= shortfall.target {
+                reached_target = true;
+                break;
+            }
+        }
+    }
+    window.shortfall = (!reached_target && !source_exhausted).then_some(ScanShortfall {
+        scanned,
+        admitted,
+        target: shortfall.target,
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use rusqlite::Connection;
@@ -301,5 +359,134 @@ mod tests {
         )
         .expect_err("strict readers keep failing closed");
         assert!(error.to_string().contains("scan budget exhausted"));
+    }
+
+    fn insert_eligible(conn: &Connection, ids: &[i64]) {
+        for &id in ids {
+            super::super::tests::insert_memory(
+                conn,
+                id,
+                "demo/project",
+                Some(&format!("extended-{id}")),
+                "bugfix",
+                &format!("memory {id}"),
+                "body",
+                1_710_000_000,
+            );
+        }
+    }
+
+    fn short_window(conn: &Connection, source: &[i64]) -> BoundedRankedWindow<i64> {
+        let window = fetch_bounded_ranked_window(
+            conn,
+            4,
+            4,
+            |limit| Ok(source.iter().take(limit as usize).copied().collect()),
+            |id| *id,
+            1_710_000_000,
+            |_| Ok(true),
+        )
+        .expect("first window");
+        assert!(
+            window.shortfall.is_some(),
+            "first window must come up short"
+        );
+        window
+    }
+
+    #[test]
+    fn extended_pass_appends_only_admitted_rows_past_the_first_window() {
+        let conn = Connection::open_in_memory().expect("in-memory connection");
+        super::super::tests::setup_context_schema(&conn);
+        insert_eligible(&conn, &[3, 540, 580, 590, 595]);
+        let source = (1_i64..=600).collect::<Vec<_>>();
+        let mut window = short_window(&conn, &source);
+        let mut gated = Vec::new();
+
+        extend_short_window(
+            &conn,
+            &mut window,
+            |limit| {
+                assert_eq!(limit, EXTENDED_SCAN_ROWS);
+                Ok(source.iter().take(limit as usize).copied().collect())
+            },
+            |id| *id,
+            1_710_000_000,
+            |id| {
+                gated.push(*id);
+                Ok(*id != 580)
+            },
+        )
+        .expect("extended pass");
+
+        assert_eq!(
+            gated,
+            vec![540, 580, 590, 595],
+            "gates see only G2-eligible fresh rows"
+        );
+        assert_eq!(window.shortfall, None);
+        assert_eq!(window.rows.len(), 512 + 3);
+        assert_eq!(&window.rows[512..], &[540, 590, 595]);
+    }
+
+    #[test]
+    fn extended_pass_skips_rows_the_first_window_scanned() {
+        let conn = Connection::open_in_memory().expect("in-memory connection");
+        super::super::tests::setup_context_schema(&conn);
+        insert_eligible(&conn, &[3, 700]);
+        let source = (1_i64..=800).collect::<Vec<_>>();
+        let mut window = short_window(&conn, &source);
+        // A re-ranked source may move first-window rows; they are not rescanned.
+        let reranked = source.iter().rev().copied().collect::<Vec<_>>();
+        let mut gated = Vec::new();
+
+        extend_short_window(
+            &conn,
+            &mut window,
+            |limit| Ok(reranked.iter().take(limit as usize).copied().collect()),
+            |id| *id,
+            1_710_000_000,
+            |id| {
+                gated.push(*id);
+                Ok(true)
+            },
+        )
+        .expect("extended pass");
+
+        assert_eq!(gated, vec![700]);
+        assert_eq!(
+            window.shortfall, None,
+            "exhausted source is not a shortfall"
+        );
+        assert_eq!(window.rows.last(), Some(&700));
+    }
+
+    #[test]
+    fn extended_pass_reports_the_remaining_shortfall() {
+        let conn = Connection::open_in_memory().expect("in-memory connection");
+        super::super::tests::setup_context_schema(&conn);
+        insert_eligible(&conn, &[3]);
+        let source = (1_i64..=5_000).collect::<Vec<_>>();
+        let mut window = short_window(&conn, &source);
+
+        extend_short_window(
+            &conn,
+            &mut window,
+            |limit| Ok(source.iter().take(limit as usize).copied().collect()),
+            |id| *id,
+            1_710_000_000,
+            |_| Ok(true),
+        )
+        .expect("extended pass");
+
+        assert_eq!(
+            window.shortfall,
+            Some(ScanShortfall {
+                scanned: EXTENDED_SCAN_ROWS,
+                admitted: 1,
+                target: 4,
+            })
+        );
+        assert_eq!(window.rows.len(), 512);
     }
 }

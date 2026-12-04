@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.18] - Unreleased
+
+### Fixed
+
+- Look past the first 512-row prompt-time scan once when it admits fewer than four memories: one extended pass re-ranks up to 4,096 rows, skips rows already scanned, and appends only rows that pass G2 and every other gate, so stores crowded by unattested approvals still get their current memories as hints. A shortfall left after the extended pass is still returned short and logged.
+
 ## [0.7.17] - Unreleased
 
 ### Added

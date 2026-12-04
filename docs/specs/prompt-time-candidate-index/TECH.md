@@ -104,6 +104,15 @@ renderer remains an additive prompt block and never rewrites SessionStart.
   with a bounded ranked scan to backfill safe candidates. A detail-payload
   rejection records a distinct drop reason; an empty result also records the
   existing prompt abstention.
+- The first scan covers 512 ranked rows for the four-item limit. When it
+  admits fewer than four rows and more ranked rows remain, one extended pass
+  re-ranks up to 4,096 rows, skips rows the first scan already covered, runs
+  fact annotation and the other gates only on G2-eligible rows, and appends
+  only rows that pass every gate; drop audit still covers the first scan only.
+  A shortfall left after that pass is a valid short result: the admitted rows
+  are returned and the shortfall is logged at error level instead of failing
+  the UserPromptSubmit hook. Stricter readers such as SessionStart keep
+  failing closed on scan-budget exhaustion.
 - RRF rank is a candidate ordering signal only. There is no final relevance
   threshold.
 - Only anchors and memories whose complete lines fit the 1,800-character
