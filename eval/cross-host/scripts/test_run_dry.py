@@ -83,6 +83,37 @@ class RunDryTests(unittest.TestCase):
         errors = self._validate_artifact(self.v1_artifact, run_dry.SUITE_V2)
         self.assertTrue(any("does not match requested suite 'cross-host-v2'" in e for e in errors))
 
+    def test_artifact_must_pass_the_local_scanner(self) -> None:
+        windows_home = r"C:\Users\fixture-user\project"
+        linux_home = "/home/fixture-user/project.json"
+        cases = (
+            ({"note": windows_home}, windows_home, "windows_home_path"),
+            ({"note": [linux_home]}, linux_home, "host_home_path"),
+            ({windows_home: "fixture"}, windows_home, "windows_home_path"),
+        )
+        for artifacts, home, pattern in cases:
+            with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as stdout:
+                raw = json.dumps({**self.v2_artifact, "artifacts": artifacts})
+                (Path(tmp) / "artifact.json").write_text(raw, encoding="utf-8")
+                report_path = Path(tmp) / "report.json"
+                exit_code = run_dry.main(
+                    ["run_dry.py", "--suite-version", run_dry.SUITE_V2,
+                     "--artifacts", tmp, "--json-out", str(report_path)]
+                )
+                errors = json.loads(report_path.read_text(encoding="utf-8"))["schema_errors"]
+            self.assertEqual(exit_code, 1)
+            self.assertEqual(len(errors), 1)
+            self.assertIn(f"artifact leak scan rejected ({pattern})", errors[0])
+            self.assertNotIn(home, errors[0])
+            self.assertNotIn(home, stdout.getvalue())
+
+    def test_malformed_artifact_does_not_echo_a_home_path(self) -> None:
+        home = "/home/fixture-user/project.json"
+        errors = self._validate_artifact_json(f'{{"note": "{home}"', run_dry.SUITE_V2)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("artifact leak scan rejected (host_home_path)", errors[0])
+        self.assertNotIn(home, errors[0])
+
     def test_v1_remem_attribution_does_not_fall_back(self) -> None:
         artifact = copy.deepcopy(self.v1_artifact)
         artifact["attribution"]["source_session_refs"] = []
