@@ -310,8 +310,9 @@ fn usage_attempt_stdin_failure_and_backpressure_keep_output_evidence() -> Result
 #[cfg(unix)]
 #[test]
 fn usage_attempt_outer_cancellation_records_observed_or_missing_once() -> Result<()> {
+    use anyhow::Context as _;
+
     let scope = crate::db::test_support::ScopedTestDataDir::new("usage-outer-cancel");
-    // Complete lazy migrations before measuring cancellation of the fake CLI.
     drop(crate::db::open_db()?);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -324,20 +325,43 @@ fn usage_attempt_outer_cancellation_records_observed_or_missing_once() -> Result
         profile: None,
     };
     for (name, observed) in [("reported", true), ("no-newline", true), ("missing", false)] {
-        let profile = fake_profile(&scope.path, name, "while :; do sleep 0.02; done", observed)?;
+        let profile = fake_profile(
+            &scope.path,
+            name,
+            r#"printf ready > "$0.ready"; while :; do sleep 0.02; done"#,
+            observed,
+        )?;
         if name == "no-newline" {
             let path = profile.cli_path.as_ref().unwrap();
             let script = std::fs::read_to_string(path)?.replace("printf '%s\\n'", "printf '%s'");
             std::fs::write(path, script)?;
         }
-        let outer = runtime.block_on(async {
-            tokio::time::timeout(
-                std::time::Duration::from_millis(750),
-                super::with_resolved_profile(profile, super::call_ai("test", "fixture", ctx)),
-            )
-            .await
-        });
-        assert!(outer.is_err());
+        let ready = scope.path.join(format!("{name}.ready"));
+        let attempt = observed.then(|| super::usage::UsageAttemptGuard::new(ctx, &profile));
+        runtime.block_on(async {
+            let call = async {
+                if let Some(attempt) = &attempt {
+                    super::codex_cli::call_codex_cli("test", "fixture", &profile, attempt).await?;
+                } else {
+                    super::with_resolved_profile(profile, super::call_ai("test", "fixture", ctx)).await?;
+                }
+                Ok::<_, anyhow::Error>(())
+            };
+            tokio::pin!(call);
+            // Cancel only after the fixture is running and its expected stdout has
+            // reached the attempt, independent of subprocess scheduling.
+            tokio::select! {
+                _ = &mut call => anyhow::bail!("fixture {name} completed before cancellation"),
+                result = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    while !ready.exists()
+                        || attempt.as_ref().is_some_and(|attempt| attempt.snapshot().usage.is_none())
+                    {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
+                }) => result.with_context(|| format!("fixture {name} never reached its cancellation point")),
+            }
+        })?;
+        drop(attempt);
     }
     let profile = fake_profile(&scope.path, "success", "printf ok > \"$output\"", true)?;
     assert_eq!(
