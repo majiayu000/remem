@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.19] - Unreleased
+
+### Testing
+
+- Wait for the fixture and its reported usage before cancelling the subprocess in the usage accounting test.
+
 ## [0.7.18] - Unreleased
 
 ### Fixed
