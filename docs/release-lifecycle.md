@@ -28,10 +28,10 @@ python3 scripts/ci/check_release_workflows.py
 
 ## Automatic Tagging
 
-`Auto Release` is the only default path for creating release tags. After `CI`
-passes on `main`, `.github/workflows/auto-release.yml` verifies that:
+When enabled, `Auto Release` creates release tags after `CI`
+passes on `main`. Before tagging, `.github/workflows/auto-release.yml` verifies that:
 
-- required release secrets are present (`CRATES_IO_TOKEN` and `NPM_TOKEN`)
+- required release secrets are present (`CRATES_IO_TOKEN` and `HOMEBREW_TAP_TOKEN`)
 - the completed `CI` run was a trusted `push` event on `main`
 - the checked-out commit is the exact `main` push commit that passed CI
 - release metadata is synchronized with `Cargo.toml`
@@ -60,6 +60,35 @@ only when the selected ref is a `v*` tag.
 
 Manual tag pushes remain a break-glass fallback only. Prefer rerunning
 `Auto Release` with `workflow_dispatch` after fixing the failed gate.
+
+## npm trusted publishing
+
+The wrapper (`@remem-ai/remem`) and DSH adapter (`@remem-ai/dsh-remem`)
+are separate npm packages. For each package, an npm maintainer must configure
+its own [trusted publisher](https://docs.npmjs.com/trusted-publishers/) shortly
+before that package's next planned release:
+
+- Provider: GitHub Actions; owner: `majiayu000`; repository: `remem`;
+  workflow filename: `release.yml` (not `auto-release.yml`). Leave the
+  environment name empty: neither publish job declares one.
+- Explicitly allow direct `npm publish`. Stage-only permission does not cover
+  this workflow, and separate dist-tag management permission is not needed.
+- Complete the first successful publish for that binding within two days
+  of creating it. If it expires, recreate it for the next real release;
+  don't bump a package just to validate its binding.
+
+Both jobs use GitHub-hosted runners and OIDC instead of a stored npm token.
+After each package actually publishes, check its non-skipped publish step,
+read back its exact version on npm, and verify that the npm provenance points
+to this repository, tagged commit and release workflow. For example:
+
+```bash
+npm view '@remem-ai/remem@X.Y.Z' version dist.attestations --json
+npm view '@remem-ai/dsh-remem@A.B.C' version dist.attestations --json
+```
+
+A skipped publish only proves the version already exists. In particular,
+a successful wrapper release does not validate an unchanged adapter's binding.
 
 ## Public Claim Policy
 
