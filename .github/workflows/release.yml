@@ -24,13 +24,12 @@ jobs:
         env:
           CRATES_IO_TOKEN: ${{ secrets.CRATES_IO_TOKEN }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
         run: |
           missing=0
-          for name in CRATES_IO_TOKEN HOMEBREW_TAP_TOKEN NPM_TOKEN APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY; do
+          for name in CRATES_IO_TOKEN HOMEBREW_TAP_TOKEN APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY; do
             if [ -z "${!name}" ]; then
               echo "::error::Missing required release secret: ${name}"
               missing=1
@@ -287,12 +286,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org
     steps:
       - uses: actions/checkout@v6.0.2
       - uses: actions/setup-node@v6.0.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: "^24.22.0"
+          package-manager-cache: false
       - name: Check version sync
         run: python3 scripts/ci/check_plugin_version_sync.py --expected-version "${GITHUB_REF_NAME#v}"
       - name: Test npm wrapper
@@ -336,8 +338,6 @@ jobs:
       - name: Publish npm wrapper
         if: steps.registry.outputs.published == 'false'
         working-directory: npm/remem
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public
       - name: Confirm wrapper version on npm
         run: python3 scripts/ci/check_release_registry.py npm npm/remem/package.json --wait
@@ -347,12 +347,15 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      id-token: write
+    env:
+      NPM_CONFIG_REGISTRY: https://registry.npmjs.org
     steps:
       - uses: actions/checkout@v6.0.2
       - uses: actions/setup-node@v6.0.0
         with:
-          node-version: 22
-          registry-url: https://registry.npmjs.org
+          node-version: "^24.22.0"
+          package-manager-cache: false
       - name: Check exact DSH adapter version on npm
         id: registry
         run: |
@@ -362,8 +365,6 @@ jobs:
       - name: Publish DSH adapter
         if: steps.registry.outputs.published == 'false'
         working-directory: plugins/dsh-remem
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
           npm ci
