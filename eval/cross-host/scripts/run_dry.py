@@ -17,10 +17,12 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from schema_validate import load_json, validate  # noqa: E402
+import scan_artifacts  # noqa: E402
+from schema_validate import load_json, parse_json, validate  # noqa: E402
 
 SUITE_ROOT = Path(__file__).resolve().parent.parent
 TASK_SCHEMA = SUITE_ROOT / "schemas" / "cross-host-task.schema.json"
@@ -151,6 +153,18 @@ def validate_tasks(
     return tasks_by_direction
 
 
+def artifact_strings(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list):
+        for item in value:
+            yield from artifact_strings(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield key
+            yield from artifact_strings(item)
+
+
 def validate_artifacts(
     artifact_dir: Path,
     errors: list[str],
@@ -177,9 +191,34 @@ def validate_artifacts(
     for path in sorted(artifact_dir.rglob("*.json")):
         count += 1
         try:
-            artifact = load_json(path)
+            raw = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            errors.append(f"{path}: cannot read artifact: {exc}")
+            continue
+        try:
+            artifact = parse_json(raw)
         except ValueError as exc:
-            errors.append(str(exc))
+            findings = scan_artifacts.scan_text(raw, [])
+            if findings:
+                finding = findings[0]
+                errors.append(
+                    f"{path}:{finding['line']}: artifact leak scan rejected ({finding['pattern']})"
+                )
+            else:
+                errors.append(f"{path}: invalid JSON: {exc}")
+            continue
+        # The scanner expects actual text. JSON escaping can hide the path
+        # separators in a Windows home directory from the raw-text scanner.
+        finding = next(
+            (
+                finding
+                for text in artifact_strings(artifact)
+                for finding in scan_artifacts.scan_text(text, [])
+            ),
+            None,
+        )
+        if finding:
+            errors.append(f"{path}: artifact leak scan rejected ({finding['pattern']})")
             continue
         for err in validate(artifact, run_schema):
             errors.append(f"{path}: {err}")
