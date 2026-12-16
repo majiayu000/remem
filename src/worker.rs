@@ -405,7 +405,7 @@ pub(crate) async fn run_with_hook_recovery(
         db::maintain_failure_lifecycle(&conn)?;
         let cleanup_probe_now = Instant::now();
         if let Some(decision) =
-            cleanup::enqueue_if_due(&conn, &mut cleanup_probe_schedule, cleanup_probe_now)?
+            cleanup::probe_if_due(&conn, &mut cleanup_probe_schedule, cleanup_probe_now)?
         {
             crate::log::info(
                 "worker",

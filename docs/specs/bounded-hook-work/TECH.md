@@ -74,6 +74,15 @@ as `none` and missing labels as `unknown`. Preserve descending frequency
 with lexical ties for the first three distributions and lexical order for
 both label distributions. Memory should grow only with distinct buckets.
 
+Use the worker's existing cleanup probe for one FTS5 `merge` statement
+per due probe. When the daily cleanup job is newly enqueued, a negative
+page target starts consolidation across levels. Positive targets advance
+ongoing merges on subsequent probes. Target 64 output pages per statement.
+SQLite can finish a term past that target. Elapsed time can vary.
+Leave the enqueue and cleanup transactions separate
+from index maintenance. Log a failed merge and keep queue processing live.
+Do not run a loop to finish the merge or store a second progress cursor.
+
 Compare first calls on private physical copies separately from repeated
 invocations and copy-on-write clones. Report process start to first output
 and exit. Compare query reads on projects with and without eligible lessons.

@@ -233,6 +233,11 @@ Explicit search is an inspection and recovery surface, so it may return
 labeled `legacy_unverified` memories; default SessionStart and CurrentTruth
 exclude those rows and record the reason.
 
+The worker also consolidates the memory full-text index incrementally.
+It starts a merge when it schedules daily cleanup and advances it at most
+once per minute in the daemon. A one-shot worker takes at most one step.
+SQLite retains merge progress between runs. Hooks never run this maintenance.
+
 When a tool or Stop event cannot be saved, the hook writes a protected
 spill record. The next `remem worker --once` or running daemon recovers up
 to eight records from each queue per pass. The daemon checks every minute.

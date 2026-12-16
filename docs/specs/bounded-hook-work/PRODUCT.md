@@ -39,6 +39,9 @@ current-truth checks, provenance and attribution.
 - Audit totals, status, channel, reason and staleness breakdowns must agree
   with the same set of items, including missing values and tied counts.
   The diagnostic must not sort the entire audit history in memory.
+- The worker may consolidate the memory full-text index in small steps.
+  A live hook must never perform that maintenance. Keep search matches,
+  scores and ordering intact during changes and across worker restarts.
 
 Measure full hook wall time and compare tail latency on identical isolated
 stores. Reject changes that lose evidence or turn latency goals into silent
