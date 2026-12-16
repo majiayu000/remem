@@ -192,13 +192,26 @@ pub(crate) async fn run_context(
     if remem_hooks_disabled() {
         return Ok(());
     }
+    #[cfg(unix)]
+    if context::warm::is_helper() {
+        return log_hook_failure("context", context::warm::serve().await);
+    }
     let result = match parse_explicit_hook_host(host.as_deref()) {
         Ok(Some(crate::identity::InstallHost::Cursor)) => {
             context::generate_cursor_context_from_stdin()
         }
-        Ok(_) => {
-            context::generate_context_from_cli(cwd, session_id, color, host, debug, force, gate)
-        }
+        Ok(_) => context::generate_cli_context(
+            context::ContextCliOptions {
+                cwd,
+                session_id,
+                host,
+                use_colors: color,
+                debug,
+                force,
+                gate_mode: gate,
+            },
+            true,
+        ),
         Err(error) => Err(error),
     };
     log_hook_failure("context", result)

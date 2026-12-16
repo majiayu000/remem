@@ -3,8 +3,6 @@ use std::time::Instant;
 
 use anyhow::Result;
 
-use crate::db;
-
 use super::audit::{build_context_audit_items, ContextAuditItem, ContextAuditRenderState};
 use super::format::char_len;
 use super::hook_warning::{append_hook_integrity_warning, claude_hook_integrity_warning};
@@ -38,6 +36,8 @@ pub(crate) use eval::{
     governance_eval_snapshot, session_start_benchmark_emission, session_start_eval_snapshot,
 };
 mod entry;
+pub(crate) use entry::generate_cli_context;
+use entry::generate_context_output_for_invocation;
 pub use entry::{
     generate_context, generate_context_from_cli, generate_cursor_context_from_bytes,
     generate_cursor_context_from_stdin,
@@ -69,9 +69,11 @@ pub(in crate::context) struct RenderedContext {
     pub(in crate::context) context_bundle: Option<crate::context_bundle::ContextBundle>,
 }
 
-pub(super) fn generate_context_output_for_invocation(
+pub(super) fn generate_with_connection(
     invocation: ContextInvocation,
     use_gate: bool,
+    current_branch: Option<String>,
+    connection: Option<&rusqlite::Connection>,
 ) -> Result<String> {
     let timer = crate::log::Timer::start("context", &format!("cwd={}", invocation.cwd));
     let debug_enabled = invocation.debug || context_debug_enabled();
@@ -80,14 +82,20 @@ pub(super) fn generate_context_output_for_invocation(
         project: invocation.project.clone(),
         session_id: invocation.session_id.clone(),
         hook_source: invocation.source.clone(),
-        current_branch: db::detect_git_branch(&invocation.cwd),
+        current_branch,
         host: invocation.host,
         use_colors: invocation.use_colors,
     };
     let policy = resolve_profile(request.host).default_policy()?;
     let hook_integrity_warning = claude_hook_integrity_warning(&invocation);
     let db_open_start = Instant::now();
-    let conn = match open_error::open_context_connection_or_error(&request, &policy) {
+    let mut owned = None;
+    let opened = match connection {
+        Some(conn) => Ok(conn),
+        None => open_error::open_context_connection_or_error(&request, &policy)
+            .map(|conn| &*owned.insert(conn)),
+    };
+    let conn = match opened {
         Ok(conn) => conn,
         Err(rendered) => {
             // GH-823 B-005: Cursor never receives a fallback/half-rendered
@@ -144,11 +152,10 @@ pub(super) fn generate_context_output_for_invocation(
         }
     };
     let db_open_timing = crate::perf::PhaseTiming::elapsed("db_open", db_open_start);
-    audit_persistence::cleanup_persisted_bundle_audits(&conn);
+    audit_persistence::cleanup_persisted_bundle_audits(conn);
     let (mut decision, mut stats, precheck, audit_items, context_bundle) = if use_gate {
         let precheck_start = Instant::now();
-        let precheck =
-            pre_render_context_gate(&conn, &invocation, &request, &policy, debug_enabled);
+        let precheck = pre_render_context_gate(conn, &invocation, &request, &policy, debug_enabled);
         let precheck_timing = crate::perf::PhaseTiming::elapsed("pre_render_gate", precheck_start);
         if let Some(decision) = precheck.decision {
             let mut stats = ContextRenderStats::default();
@@ -157,14 +164,22 @@ pub(super) fn generate_context_output_for_invocation(
             (decision, stats, precheck.precheck, Vec::new(), None)
         } else {
             let prechecked_data_version = precheck.data_version.clone();
+            #[cfg(unix)]
+            let before_load = conn.total_changes();
             let rendered = render_context_output_with_policy(
-                &conn,
+                conn,
                 &request,
                 Some(&invocation),
                 debug_enabled,
                 policy,
                 prechecked_data_version,
             )?;
+            // A load can quarantine content. data_version only sees commits
+            // from other connections, so discard those reads before the gate writes.
+            #[cfg(unix)]
+            if conn.total_changes() != before_load || rendered.has_load_errors {
+                super::warm::discard();
+            }
             let mut stats = rendered.stats;
             stats.timings.insert(0, precheck_timing);
             stats.timings.insert(0, db_open_timing.clone());
@@ -199,7 +214,7 @@ pub(super) fn generate_context_output_for_invocation(
                     .filter_map(|item| item.render_end_chars)
                     .collect::<Vec<_>>();
                 let decision = apply_context_gate_with_data_version_and_boundaries(
-                    &conn,
+                    conn,
                     &invocation,
                     output,
                     data_version.as_deref(),
@@ -220,7 +235,7 @@ pub(super) fn generate_context_output_for_invocation(
         }
     } else {
         let rendered =
-            render_context_output_with_policy(&conn, &request, None, debug_enabled, policy, None)?;
+            render_context_output_with_policy(conn, &request, None, debug_enabled, policy, None)?;
         let mut stats = rendered.stats;
         stats.timings.insert(0, db_open_timing.clone());
         (
@@ -250,7 +265,7 @@ pub(super) fn generate_context_output_for_invocation(
     if invocation.host != super::host::HostKind::DeepSeekHarness && !audit_items.is_empty() {
         let audit_write_start = Instant::now();
         audit_persistence::persist_emission_audit(
-            &conn,
+            conn,
             &invocation,
             &decision,
             &audit_items,
@@ -335,7 +350,11 @@ fn render_context_output_with_policy(
     policy: ContextPolicy,
     prechecked_data_version: Option<String>,
 ) -> Result<RenderedContext> {
-    let inputs = load_context_render_inputs(conn, request, debug, &policy);
+    let load = || load_context_render_inputs(conn, request, debug, &policy);
+    #[cfg(unix)]
+    let inputs = super::warm::render_inputs(load);
+    #[cfg(not(unix))]
+    let inputs = load();
     render_context_output_from_inputs(
         conn,
         request,

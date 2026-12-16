@@ -14,7 +14,7 @@ mod network_policy_tests;
 mod status;
 
 use config::env_value;
-pub(crate) use config::resolve_embedding_config;
+pub(crate) use config::{provider_configured_off, resolve_embedding_config};
 pub use fallback::EmbeddingExecutionMetadata;
 pub(crate) use index_text::embed_memory_index_with_fallback_cache;
 pub use index_text::{embed_memory_index, memory_index_hash};

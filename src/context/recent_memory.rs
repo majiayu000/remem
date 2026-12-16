@@ -26,7 +26,8 @@ pub(super) fn query_owner_included_memory_rows(
     let mut idx = 1;
     push_owner_included_filter(conn, project, &mut idx, &mut conditions, &mut params)?;
     conditions.push(crate::memory::memory_current_filter_sql(
-        "status",
+        // Keep the low-selectivity cleanup index out of this owner-scoped lookup.
+        "+status",
         "expires_at_epoch",
         false,
     ));

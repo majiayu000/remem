@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.20] - Unreleased
+
+### Performance
+
+- Speed up SessionStart lookups. With embeddings off, Claude Code and Codex
+  hooks on Unix can reuse a private database connection and recent retrieval
+  results. Each session still runs its own injection gate and records its audit.
+
 ## [0.7.19] - Unreleased
 
 ### Testing

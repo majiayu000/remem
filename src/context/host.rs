@@ -3,6 +3,7 @@ use anyhow::Result;
 use super::policy::ContextPolicy;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(unix, derive(serde::Serialize, serde::Deserialize))]
 pub enum HostKind {
     ClaudeCode,
     CodexCli,

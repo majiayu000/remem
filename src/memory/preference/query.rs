@@ -19,14 +19,15 @@ pub fn query_project_preferences(
          AND {} \
          AND {} \
          AND ((owner_scope = 'repo' AND owner_key = ?1) \
-              OR (owner_scope = 'repo' AND target_project = ?1) \
-              OR (owner_scope IS NULL AND project = ?1 AND (scope IS NULL OR scope = 'project'))) \
+              OR (+owner_scope = 'repo' AND target_project = ?1) \
+              OR (+owner_scope IS NULL AND project = ?1 AND (scope IS NULL OR scope = 'project'))) \
          GROUP BY COALESCE(owner_scope, 'legacy_project'),
                   COALESCE(owner_key, project),
                   COALESCE(topic_key, id) \
          ORDER BY MAX(updated_at_epoch) DESC LIMIT ?2",
         memory::MEMORY_COLS,
-        memory::memory_current_filter_sql("status", "expires_at_epoch", false),
+        // Prefer the owner/target/project indexes even before ANALYZE.
+        memory::memory_current_filter_sql("+status", "expires_at_epoch", false),
         memory::memory_state_key_current_filter_sql("memories"),
         policy_filter,
     );

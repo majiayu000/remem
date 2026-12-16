@@ -123,6 +123,14 @@ MCP registration, worker, and common install-path drift.
 Its diagnostics do not create the data directory or write or rotate log files;
 findings and stderr warnings remain visible, and existing log health is inspected.
 
+On Unix, Claude Code and Codex SessionStart hooks with
+`embeddings.provider = "off"` can reuse a local helper. It keeps one database
+connection and the most recent retrieval in memory, then exits after five idle
+minutes. It uses `.context.sock` inside the private data directory. Other
+writers invalidate cached results. Each session still runs its own injection
+gate and records its own audit. If the helper is unavailable, the hook runs
+in the calling process.
+
 Repository contributors can verify duplicate SessionStart suppression with the
 [isolated executable smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh).
 

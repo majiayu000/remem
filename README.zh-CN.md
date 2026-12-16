@@ -94,6 +94,12 @@ Claude Code 或 Codex 安装正常时，remem 会在 SessionStart 注入相关�
 并提供紧凑的可选记忆候选。`remem doctor` 会检查 schema、加密密钥、数据库、
 hooks、MCP 注册、worker 和常见的安装路径漂移。
 
+在 Unix 系统上，设置 `embeddings.provider = "off"` 后，Claude Code 和 Codex
+的 SessionStart hook 可按需启动本地进程，复用一个数据库连接和最近一次检索结果。
+进程通过私有数据目录下的 `.context.sock` 通信，空闲五分钟后退出。其他连接
+写入后缓存失效，每个会话仍独立判断是否注入并记录审计。进程不可用时，hook
+会在当前命令中完成处理。
+
 仓库贡献者可运行[隔离的可执行 smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh)，
 验证重复 SessionStart 注入抑制。
 
