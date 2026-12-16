@@ -48,3 +48,21 @@ fn candidate_source_kind_detail(conn: &Connection) -> Option<String> {
             .join(",")
     ))
 }
+
+/// Name the most common reason candidates were kept out of automatic
+/// promotion, so a stalled funnel points at the rule doing the blocking.
+pub(super) fn top_block_reason_detail(conn: &Connection) -> String {
+    conn.query_row(
+        "SELECT auto_promote_block_reason, COUNT(*)
+         FROM memory_candidates
+         WHERE review_status = 'pending_review'
+           AND auto_promote_block_reason IS NOT NULL
+         GROUP BY auto_promote_block_reason
+         ORDER BY COUNT(*) DESC
+         LIMIT 1",
+        [],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+    )
+    .map(|(reason, count)| format!(" (top block reason: {reason} x{count})"))
+    .unwrap_or_default()
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.20] - Unreleased
+
+### Fixed
+
+- Judge a session Stop event by the session that produced it: it is external only when an earlier event in the same session read web, MCP, networked shell or other external content. Before, every Stop event counted as external, and because nearly every extracted candidate cites one, automatic promotion stopped almost entirely.
+- Judge a Bash event by its command instead of its output, so local commands such as `git push` or `cargo test` that print URLs stay local. `gh` commands now count as external, since they return text written by other people.
+- `remem doctor` now warns when fewer than 1% of at least 100 memory candidates reached memory and names the most common block reason. Before, a handful of manual approvals kept a stalled funnel reported as ok.
+
 ## [0.7.19] - Unreleased
 
 ### Testing
