@@ -168,6 +168,10 @@ hooks 完成可靠捕获或入队后就会返回。后台 worker 负责提炼、
 surface，因此可能返回带 `legacy_unverified` 标签的 memory；默认 SessionStart 与
 CurrentTruth 会隔离这些记录，并留下原因。
 
+worker 安排每日清理时，会开始分批合并记忆全文索引。常驻 worker 每分钟
+最多推进一次，单次运行的 worker 最多推进一步。SQLite 保留合并进度，
+会话 hook 无需等待整次合并。
+
 工具事件或 Stop 写入数据库失败时，hook 会把当前记录暂存到本地。运行
 `remem worker --once` 会从每个暂存队列各取最多 8 条恢复，常驻 worker
 每分钟检查一次。连续 5 次恢复失败或记录无法解析时，worker 会记录错误，
@@ -181,6 +185,11 @@ CurrentTruth 会隔离这些记录，并留下原因。
 用 `remem cleanup --dry-run --audit-retention --json` 可以只读统计超过
 保留期（默认 30 天）的未注入候选，以及其中仍被使用记录、反馈或保留的
 Bundle 引用的条数。这个命令需要扫描历史审计，不会删除数据。
+
+按 `injection_run_id` 可以查到一次注入的全部候选。新的用户提示审计以
+`prompt-event:<事件 ID>` 记录事件，查询时还要指定宿主、项目和会话。
+历史记录和 SessionStart 的去重键保持原样。`remem doctor --json`
+只扫描一次候选明细来统计各类分布。同一次诊断中的多项检查共用一份系统统计。
 
 模型生成的内容要经过来源支持、secret、instruction pattern、scope 和生命周期
 检查。没有通过的内容会被丢弃或进入 review，并留下可以诊断的原因。

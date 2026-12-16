@@ -320,6 +320,12 @@ same host, project and session takes precedence over a delayed one. Recovery
 preserves Git evidence from the older Stop. Explicit extraction replay
 does not drain hook queues.
 
+The worker also advances a single FTS5 merge step during each scheduled
+cleanup probe. Enqueuing the daily cleanup starts a cross-level merge.
+Later probes continue it using SQLite's own progress. Each step targets
+64 output pages and runs outside the cleanup transaction. Live hooks do
+not trigger this work.
+
 ```
 Stop hook fires
        │

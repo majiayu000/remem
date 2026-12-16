@@ -74,6 +74,12 @@ as `none` and missing labels as `unknown`. Preserve descending frequency
 with lexical ties for the first three distributions and lexical order for
 both label distributions. Memory should grow only with distinct buckets.
 
+Read system counters once during the Database check. The remaining checks
+borrow that result, including any query error. Keep their own specialized
+queries on the shared read-only connection and leave the separate schema
+dry-run connection alone. Check both a schema failure after the first read
+and recovery before a later report. Keep all state local to one invocation.
+
 Use the worker's existing cleanup probe for one FTS5 `merge` statement
 per due probe. When the daily cleanup job is newly enqueued, a negative
 page target starts consolidation across levels. Positive targets advance

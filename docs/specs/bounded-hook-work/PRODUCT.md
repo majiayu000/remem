@@ -39,6 +39,9 @@ current-truth checks, provenance and attribution.
 - Audit totals, status, channel, reason and staleness breakdowns must agree
   with the same set of items, including missing values and tied counts.
   The diagnostic must not sort the entire audit history in memory.
+- Use one set of system counters for the checks in each doctor report.
+  Preserve the individual checks and their error details. A new report
+  must read the current data even if the previous query failed.
 - The worker may consolidate the memory full-text index in small steps.
   A live hook must never perform that maintenance. Keep search matches,
   scores and ordering intact during changes and across worker restarts.

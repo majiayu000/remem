@@ -261,6 +261,8 @@ alongside the host, project and session columns. Include those columns when
 looking up an event. Earlier rows retain their session-qualified keys.
 SessionStart gate keys are unchanged. The audit breakdown in
 `remem doctor --json` reads the full item history in a single pass.
+Checks in the same doctor report share one set of system counters. Each
+new report queries the database again.
 
 Malformed generated extraction responses retry with the existing bounded
 backoff while keeping the same source evidence. Invalid stored evidence still

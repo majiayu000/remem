@@ -31,7 +31,9 @@ use super::review_queue::check_review_queue;
 use super::rule_enforcement::{check_compiled_rules, check_rule_enforcement_capabilities};
 use super::runtime_config_check::check_runtime_config;
 use super::schema::{check_key_format, check_schema_migration};
-use super::types::{Check, CheckJson, DoctorOutcome, ReportJson, Status, REPORT_SCHEMA_VERSION};
+use super::types::{
+    Check, CheckJson, DoctorOutcome, DoctorStats, ReportJson, Status, REPORT_SCHEMA_VERSION,
+};
 
 const SLOW_CHECK_WARN_MS: u64 = 10_000;
 
@@ -104,9 +106,12 @@ fn run_checks(mut on_check: impl FnMut(&Check) -> Result<()>) -> Result<Vec<Chec
     push_check(&mut checks, &mut on_check, || {
         check_plaintext_artifacts(shared_db.schema_readable())
     })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_database(shared_db.conn(), shared_db.open_error())
-    })?;
+    let started = Instant::now();
+    let counters = shared_db.conn().map(DoctorStats::read);
+    let report = counters.as_ref();
+    let check = check_database(report, shared_db.open_error())
+        .with_duration_ms(duration_ms(started.elapsed()));
+    push_ready_check(&mut checks, &mut on_check, check)?;
     push_check(&mut checks, &mut on_check, check_install_paths)?;
     push_check(&mut checks, &mut on_check, check_runtime_config)?;
     push_check(&mut checks, &mut on_check, || {
@@ -135,26 +140,22 @@ fn run_checks(mut on_check: impl FnMut(&Check) -> Result<()>) -> Result<Vec<Chec
     )?;
     push_check(&mut checks, &mut on_check, check_mcp_processes)?;
     let started = Instant::now();
-    let check = check_capture_liveness(shared_db.conn(), &checks)
-        .with_duration_ms(duration_ms(started.elapsed()));
+    let check =
+        check_capture_liveness(report, &checks).with_duration_ms(duration_ms(started.elapsed()));
     push_ready_check(&mut checks, &mut on_check, check)?;
     push_check(&mut checks, &mut on_check, || {
-        check_raw_archive_ingest(shared_db.conn())
+        check_raw_archive_ingest(report)
     })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_capture_drops(shared_db.conn())
-    })?;
+    push_check(&mut checks, &mut on_check, || check_capture_drops(report))?;
     push_check(&mut checks, &mut on_check, || {
         check_memory_usage_feedback(shared_db.conn())
     })?;
     push_check(&mut checks, &mut on_check, || {
-        check_declared_empty_surfaces(shared_db.conn())
+        check_declared_empty_surfaces(report)
     })?;
+    push_check(&mut checks, &mut on_check, || check_legacy_surfaces(report))?;
     push_check(&mut checks, &mut on_check, || {
-        check_legacy_surfaces(shared_db.conn())
-    })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_promotion_funnel(shared_db.conn())
+        check_promotion_funnel(report)
     })?;
     push_check(&mut checks, &mut on_check, || {
         check_memory_poisoning_defense(shared_db.conn())
@@ -168,15 +169,9 @@ fn run_checks(mut on_check: impl FnMut(&Check) -> Result<()>) -> Result<Vec<Chec
     push_check(&mut checks, &mut on_check, || {
         check_review_queue(shared_db.conn())
     })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_temporal_facts(shared_db.conn())
-    })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_worker_daemon(shared_db.conn())
-    })?;
-    push_check(&mut checks, &mut on_check, || {
-        check_pending_queue(shared_db.conn())
-    })?;
+    push_check(&mut checks, &mut on_check, || check_temporal_facts(report))?;
+    push_check(&mut checks, &mut on_check, || check_worker_daemon(report))?;
+    push_check(&mut checks, &mut on_check, || check_pending_queue(report))?;
     push_check(&mut checks, &mut on_check, || {
         check_cleanup_status(shared_db.conn())
     })?;

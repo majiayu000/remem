@@ -11,6 +11,7 @@ use super::database::{
 };
 use super::report::{run_doctor_with_writer, DoctorOptions};
 use super::schema::{check_key_format, check_schema_migration};
+use super::types::DoctorStats;
 
 mod health_action_tests;
 mod log_health;
@@ -101,7 +102,7 @@ fn check_database_reports_shared_active_memory_count() {
     .expect("archive update should succeed");
 
     let stats = db::query_system_stats(&conn).expect("system stats should load");
-    let check = check_database(Some(&conn), None);
+    let check = check_database(Some(&DoctorStats::read(&conn)), None);
     assert_eq!(check.icon(), "ok");
     assert!(check
         .detail
@@ -229,7 +230,7 @@ fn check_pending_queue_reports_shared_counts() -> anyhow::Result<()> {
     )?;
 
     let stats = db::query_system_stats(&conn).expect("system stats should load");
-    let check = check_pending_queue(Some(&conn));
+    let check = check_pending_queue(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "WARN");
     let expected_counts = format!(
         "{} ready, {} delayed, {} processing ({} expired), {} actionable failed pending; {} extraction tasks pending, {} processing ({} expired), {} actionable failed; {} jobs pending, {} processing, {} actionable failed, {} stuck",
@@ -334,7 +335,7 @@ fn check_raw_archive_ingest_warns_on_recorded_failures() -> anyhow::Result<()> {
                  'read_error', 'read failed', 0, 0, 0, 0, ?1)",
         params![chrono::Utc::now().timestamp()],
     )?;
-    let check = check_raw_archive_ingest(Some(&conn));
+    let check = check_raw_archive_ingest(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "WARN");
     assert!(check.detail.contains("1 failure"), "{}", check.detail);
     assert!(check.detail.contains("read_error"), "{}", check.detail);
@@ -360,7 +361,7 @@ fn check_capture_drops_is_ok_for_expected_hook_skips() -> anyhow::Result<()> {
         },
     )?;
 
-    let check = check_capture_drops(Some(&conn));
+    let check = check_capture_drops(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "ok");
     assert!(
@@ -390,7 +391,7 @@ fn check_capture_drops_is_ok_for_recovered_persistence_spills() -> anyhow::Resul
         },
     )?;
 
-    let check = check_capture_drops(Some(&conn));
+    let check = check_capture_drops(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "ok");
     assert!(
@@ -419,7 +420,7 @@ fn check_capture_drops_warns_on_actionable_drops() -> anyhow::Result<()> {
         },
     )?;
 
-    let check = check_capture_drops(Some(&conn));
+    let check = check_capture_drops(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(
@@ -454,7 +455,7 @@ fn check_temporal_facts_warns_when_fact_table_is_empty() -> anyhow::Result<()> {
     assert_eq!(stats.total, 0);
     assert_eq!(stats.retrieval_eligible, 0);
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "WARN");
     assert!(
         check
@@ -484,7 +485,7 @@ fn check_temporal_facts_is_ok_when_store_has_no_source_data() -> anyhow::Result<
     assert_eq!(stats.active_memories, 0);
     assert_eq!(stats.captured_events, 0);
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "ok");
     assert!(
         check.detail.contains("no memories or captured events yet"),
@@ -522,7 +523,7 @@ fn check_temporal_facts_warns_when_rows_are_not_retrievable() -> anyhow::Result<
     assert_eq!(stats.total, 1);
     assert_eq!(stats.retrieval_eligible, 0);
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "WARN");
     assert!(
         check.detail.contains("0 of 1 fact row(s)"),
@@ -564,7 +565,7 @@ fn check_temporal_facts_warns_when_source_memory_is_expired() -> anyhow::Result<
     assert_eq!(stats.total, 1);
     assert_eq!(stats.retrieval_eligible, 0);
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "WARN");
     assert!(
         check.detail.contains("0 of 1 fact row(s)"),
@@ -602,7 +603,7 @@ fn check_temporal_facts_is_ok_when_fact_table_has_rows() -> anyhow::Result<()> {
     assert_eq!(stats.total, 1);
     assert_eq!(stats.retrieval_eligible, 1);
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "ok");
     assert!(
         check
@@ -836,7 +837,7 @@ fn check_worker_daemon_reports_healthy_heartbeat() {
         now - 5,
     )
     .expect("heartbeat should insert");
-    let check = check_worker_daemon(Some(&conn));
+    let check = check_worker_daemon(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "ok");
     assert!(check.detail.contains("healthy"));
     assert!(check.detail.contains("worker-daemon"));
@@ -846,7 +847,7 @@ fn check_worker_daemon_reports_healthy_heartbeat() {
 fn check_worker_daemon_reports_missing_as_fallback_ok() -> anyhow::Result<()> {
     let _test_dir = ScopedTestDataDir::new("doctor-worker-missing");
     let conn = db::open_db()?;
-    let check = check_worker_daemon(Some(&conn));
+    let check = check_worker_daemon(Some(&DoctorStats::read(&conn)));
     assert_eq!(check.icon(), "ok");
     assert_eq!(
         check.detail,
