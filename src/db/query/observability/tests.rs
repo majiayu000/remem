@@ -71,6 +71,9 @@ fn setup_schema(conn: &Connection) -> Result<()> {
         );
         CREATE TABLE extraction_tasks (
             id INTEGER PRIMARY KEY,
+            task_kind TEXT NOT NULL DEFAULT 'observation',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_retry_epoch INTEGER,
             status TEXT NOT NULL,
             created_at_epoch INTEGER NOT NULL,
             lease_expires_epoch INTEGER,

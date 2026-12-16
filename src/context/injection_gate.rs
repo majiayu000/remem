@@ -454,7 +454,7 @@ fn cleanup_old_rows(conn: &rusqlite::Connection, now: i64) {
     }
 }
 
-pub(super) fn retention_cutoff_epoch(now: i64) -> i64 {
+pub(crate) fn retention_cutoff_epoch(now: i64) -> i64 {
     let retention_days = read_i64_env("REMEM_CONTEXT_GATE_RETENTION_DAYS", DEFAULT_RETENTION_DAYS);
     now.saturating_sub(retention_days.saturating_mul(86_400))
 }

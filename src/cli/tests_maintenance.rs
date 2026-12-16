@@ -7,19 +7,20 @@ use clap::Parser;
 
 #[test]
 fn cli_parses_top_level_cleanup_preview() {
-    let cleanup = Cli::parse_from(["remem", "cleanup", "--dry-run", "--json"]);
-    match cleanup.command {
-        Commands::Cleanup {
-            dry_run,
-            json,
-            archived_failures,
-        } => {
-            assert!(dry_run);
-            assert!(json);
-            assert_eq!(archived_failures, None);
-        }
-        _ => panic!("expected cleanup command"),
+    for flag in [None, Some("--audit-retention")] {
+        let args = ["remem", "cleanup", "--dry-run", "--json"];
+        let command = Cli::parse_from(args.into_iter().chain(flag)).command;
+        assert!(matches!(
+            command,
+            Commands::Cleanup {
+                dry_run: true,
+                json: true,
+                audit_retention,
+                archived_failures: None,
+            } if audit_retention == flag.is_some()
+        ));
     }
+    assert!(Cli::try_parse_from(["remem", "cleanup", "--audit-retention"]).is_err());
 }
 
 #[test]

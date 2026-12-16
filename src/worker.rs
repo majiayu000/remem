@@ -312,7 +312,16 @@ pub async fn run_exact_replay(
     Ok(())
 }
 
+/// Run database-backed work without attaching a host's file queues.
 pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
+    run_with_hook_recovery(once, idle_sleep_ms, |_| {}).await
+}
+
+pub(crate) async fn run_with_hook_recovery(
+    once: bool,
+    idle_sleep_ms: u64,
+    recover_hook_spills: fn(&rusqlite::Connection),
+) -> Result<()> {
     let started_at_epoch = chrono::Utc::now().timestamp();
     let mode = if once { "once" } else { "daemon" };
     let lease_owner = db::current_worker_owner(
@@ -341,6 +350,8 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
     let mut run_budget = WorkerRunBudget::new(once, Instant::now());
     let mut cleanup_probe_schedule =
         admission::IntervalAdmission::new(once, Instant::now(), cleanup::CLEANUP_PROBE_INTERVAL);
+    let mut spill_schedule =
+        admission::IntervalAdmission::new(once, Instant::now(), Duration::from_secs(60));
     let mut next_rule_compilation_sweep_at = Instant::now();
     loop {
         if Instant::now() >= next_rule_compilation_sweep_at {
@@ -375,6 +386,11 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
         }
         let mut conn = db::open_db()?;
         record_worker_heartbeat(&conn, &lease_owner, started_at_epoch)?;
+        let now = Instant::now();
+        if spill_schedule.is_due(now) {
+            spill_schedule.record_attempt(now);
+            recover_hook_spills(&conn);
+        }
         recover_expired_jobs(&conn)?;
         let recovered_extraction = db::release_expired_extraction_task_leases(&conn)?;
         if recovered_extraction > 0 {

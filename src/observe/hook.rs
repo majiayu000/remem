@@ -1,9 +1,8 @@
 use super::filter::{event_skip_reason, skip_detail};
 use super::native::sync_native_memory;
 use super::spill::{
-    record_capture_drop_lossy, replay_spilled_capture_events,
-    spill_capture_event_with_git_evidence, SPILL_REASON_CAPTURE_PERSISTENCE_FAILED,
-    SPILL_REASON_DB_OPEN_FAILED,
+    record_capture_drop_lossy, spill_capture_event_with_git_evidence,
+    SPILL_REASON_CAPTURE_PERSISTENCE_FAILED, SPILL_REASON_DB_OPEN_FAILED,
 };
 use crate::{db, git_evidence};
 use anyhow::Result;
@@ -79,7 +78,6 @@ pub(super) async fn observe_input(input: &str, host: Option<&str>) -> Result<()>
             return Err(error);
         }
     };
-    replay_spilled_capture_events(&conn)?;
     if let Err(error) = record_live_observed_event_with_id(
         &conn,
         &capture_host,
@@ -160,7 +158,14 @@ fn record_observed_event(
     summary: &crate::adapter::EventSummary,
     git_evidence: &[crate::git_util::GitCommitEvidence],
 ) -> Result<i64> {
-    let capture_event_id = with_observed_projection_savepoint(conn, || {
+    let (capture_event_id, inserted) = with_observed_projection_savepoint(conn, || {
+        // A concurrent recovery must not change the authoritative outcome
+        // between the Cursor identity check and the projection write.
+        if capture_host == crate::cursor_hook::CURSOR_HOST {
+            if let Some(id) = super::cursor::reconcile_existing(conn, event, event_id, summary)? {
+                return Ok((id, false));
+            }
+        }
         let capture_event_id = record_capture_event_with_git_evidence(
             conn,
             capture_host,
@@ -180,8 +185,11 @@ fn record_observed_event(
             summary.files_json.as_deref(),
             summary.exit_code,
         )?;
-        Ok(capture_event_id)
+        Ok((capture_event_id, true))
     })?;
+    if !inserted {
+        return Ok(capture_event_id);
+    }
 
     crate::log::info(
         "observe",

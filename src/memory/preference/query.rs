@@ -14,8 +14,8 @@ pub fn query_project_preferences(
 
     let policy_filter = memory::suppression::memory_policy_filter_sql("memories");
     let sql = format!(
-        "SELECT {} FROM memories \
-         WHERE memory_type = 'preference' AND {} \
+        "SELECT {} FROM memories NOT INDEXED \
+         WHERE id IN ({candidates}) AND memory_type = 'preference' AND {} \
          AND {} \
          AND {} \
          AND ((owner_scope = 'repo' AND owner_key = ?1) \
@@ -29,6 +29,7 @@ pub fn query_project_preferences(
         memory::memory_current_filter_sql("status", "expires_at_epoch", false),
         memory::memory_state_key_current_filter_sql("memories"),
         policy_filter,
+        candidates = crate::project_alias::project_candidate_ids_sql("memories", "?1"),
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![project, limit as i64], memory::map_memory_row_pub)?;

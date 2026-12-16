@@ -233,6 +233,23 @@ Explicit search is an inspection and recovery surface, so it may return
 labeled `legacy_unverified` memories; default SessionStart and CurrentTruth
 exclude those rows and record the reason.
 
+When a tool or Stop event cannot be saved, the hook writes a protected
+spill record. The next `remem worker --once` or running daemon recovers up
+to eight records from each queue per pass. The daemon checks every minute.
+After five failed attempts the worker logs the error and keeps the record in
+`capture-spill.dead.jsonl` or `summary-hook-spill.dead.jsonl` in the data
+directory. Malformed records go there immediately.
+
+`remem status --json` reports pending extraction by task kind under
+`capture_pipeline.extract_pending_by_kind`. A retry can also be ready to run.
+The oldest task's creation time can predate its most recent coalesced event.
+
+To inspect older dropped context candidates, run
+`remem cleanup --dry-run --audit-retention --json`. This optional read-only
+scan counts rows older than the context gate retention window (30 days by
+default) and identifies references from usage, feedback or retained bundles.
+It can take time on large databases. It never deletes audit records.
+
 Malformed generated extraction responses retry with the existing bounded
 backoff while keeping the same source evidence. Invalid stored evidence still
 requires repair; exhausted model attempts preserve raw capture and replay

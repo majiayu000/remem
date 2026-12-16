@@ -304,3 +304,61 @@ fn legacy_dimension_only_mirror_never_makes_profile_ready() -> Result<()> {
     assert_eq!(embedding_count(&conn)?, 1);
     Ok(())
 }
+
+#[test]
+fn small_indexed_project_matches_native_knn_and_large_project_keeps_knn() -> Result<()> {
+    let conn = setup_vector_conn()?;
+    load_vec_extension(&conn)?;
+    for (id, project, values) in [
+        (1, "/wanted", [0.4, 0.7]),
+        (2, "/ignored", [1.0, 0.0]),
+        (3, "/wanted", [0.4, 0.7]),
+        (4, "/wanted", [0.7, 0.2]),
+    ] {
+        memory(&conn, id, project)?;
+        put(&conn, id, "A", &values)?;
+        put(&conn, id, "B", &[1.0, 0.0])?;
+    }
+    ensure_vec_index(&conn)?;
+    let query = TextEmbedding::new("A", vec![1.0, 0.0])?;
+    let scope = VectorSearchScope::from_indexed_project(
+        vec!["m.id IN (SELECT id FROM memories WHERE project = ?1)".to_string()],
+        vec![Box::new("/wanted")],
+    );
+    let ordinary = VectorSearchScope::from_filters(VectorSearchFilters {
+        project: Some("/wanted"),
+        ..Default::default()
+    });
+    assert!(scope.project_fits_window(&conn, 3)?);
+    assert!(!scope.project_fits_window(&conn, 2)?);
+    assert!(!ordinary.project_fits_window(&conn, 3)?);
+    let run = |scope, k| {
+        super::super::vec_index::knn_candidates_scoped(
+            &conn,
+            query.values(),
+            query.profile(),
+            scope,
+            k,
+        )
+    };
+    let all = run(&scope, 3)?.expect("ready profile");
+    assert_eq!(
+        all,
+        run(&ordinary, 3)?.unwrap(),
+        "native distances and ties"
+    );
+    assert_eq!(
+        all.iter().map(|h| h.memory_id).collect::<Vec<_>>(),
+        vec![4, 1, 3]
+    );
+    assert_eq!(run(&scope, 1)?.unwrap(), all[..1]);
+    // A degenerate source vector must not cause a NULL distance or
+    // outrank a real match when every eligible row is scored directly.
+    memory(&conn, 5, "/wanted")?;
+    put(&conn, 5, "A", &[0.0, 0.0])?;
+    let with_zero = run(&scope, 4)?.unwrap();
+    assert_eq!(&with_zero[..3], &all);
+    assert_eq!(with_zero[3].memory_id, 5);
+    assert_eq!(with_zero[3].distance, 1.0);
+    Ok(())
+}

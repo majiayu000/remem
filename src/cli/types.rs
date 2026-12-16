@@ -202,6 +202,9 @@ define_commands! {
             /// Emit a single JSON object with stable fields for scripts.
             #[arg(long)]
             json: bool,
+            /// Also count old dropped injection items and their references (read-only full audit scan).
+            #[arg(long, requires = "dry_run")]
+            audit_retention: bool,
             /// Purge archived failed queue rows older than DAYS. Defaults to 90 days when the flag is present.
             #[arg(long, value_name = "DAYS", num_args = 0..=1, default_missing_value = "90")]
             archived_failures: Option<i64>,

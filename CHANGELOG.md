@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.20] - Unreleased
+
+### Added
+
+- Show pending, ready and retrying extraction tasks by kind in `remem status`.
+- Preview retention of dropped context candidates with `remem cleanup --dry-run --audit-retention`.
+
+### Changed
+
+- Recover earlier tool and Stop spills in bounded background batches. The worker backs off failed records and keeps exhausted retries in the protected dead-letter queue.
+- Narrow project context and duplicate-injection reads while preserving scope, ordering, and audit evidence.
+
 ## [0.7.19] - Unreleased
 
 ### Testing

@@ -320,3 +320,40 @@ fn archived_failure_purge_requires_positive_explicit_manual_days() -> Result<()>
     )?);
     Ok(())
 }
+
+#[test]
+fn audit_retention_preview_protects_references_and_preserves_every_item() -> Result<()> {
+    let conn = Connection::open_in_memory()?;
+    conn.execute_batch(
+        "CREATE TABLE context_injection_items (
+           id INTEGER PRIMARY KEY, injection_run_id TEXT, status TEXT, injected_at_epoch INTEGER);
+         CREATE TABLE context_bundle_audits (injection_run_id TEXT);
+         CREATE TABLE memory_usage_events (context_injection_item_id INTEGER);
+         CREATE TABLE memory_feedback (context_injection_item_id INTEGER);
+         INSERT INTO context_injection_items VALUES
+           (1, 'unused', 'dropped', 99), (2, 'bundle', 'dropped', 99),
+           (3, 'feedback', 'dropped', 99), (4, 'usage', 'dropped', 99),
+           (5, 'boundary', 'dropped', 100), (6, 'recent', 'dropped', 101),
+           (7, 'kept', 'injected', 90), (8, 'empty', 'abstained', 90);
+         INSERT INTO context_bundle_audits VALUES ('bundle');
+         INSERT INTO memory_feedback VALUES (2),(3),(3),(NULL);
+         INSERT INTO memory_usage_events VALUES (4),(NULL);
+         PRAGMA query_only = ON;",
+    )?;
+    let audit = super::preview_audit_retention(&conn, 100)?;
+    assert_eq!(
+        (
+            audit.older_dropped,
+            audit.protected_dropped,
+            audit.unreferenced_dropped
+        ),
+        (4, 3, 1)
+    );
+    assert_eq!(
+        conn.query_row("SELECT COUNT(*) FROM context_injection_items", [], |row| {
+            row.get::<_, i64>(0)
+        })?,
+        8
+    );
+    Ok(())
+}

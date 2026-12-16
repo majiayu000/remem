@@ -53,6 +53,13 @@ fn status_report_fixture() -> StatusReport {
             latest_drop_reason: None,
             latest_drop_detail: None,
             extract_todo: 6,
+            extract_pending_by_kind: vec![db::PendingExtractionStats {
+                task_kind: "session_rollup".to_string(),
+                pending: 6,
+                ready: 5,
+                retrying: 2,
+                oldest_created_at_epoch: 11,
+            }],
             extract_running: 7,
             extract_expired: 0,
             extract_failed: 0,
@@ -256,6 +263,10 @@ fn cli_status_json_report_is_machine_parseable() -> std::result::Result<(), serd
         "/bad/raw.jsonl"
     );
     assert_eq!(parsed["capture_pipeline"]["extract_todo"], 6);
+    assert_eq!(
+        parsed["capture_pipeline"]["extract_pending_by_kind"][0]["ready"],
+        5
+    );
     assert_eq!(parsed["capture_pipeline"]["pending_graph_candidates"], 10);
     assert_eq!(parsed["promotion_funnel"]["captured_events"], 5);
     assert_eq!(parsed["promotion_funnel"]["observations"], 4);

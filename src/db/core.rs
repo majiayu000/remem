@@ -137,7 +137,8 @@ pub fn open_db_no_migrate() -> Result<Connection> {
     let conn = open_configured_existing_read_write_connection(&path, key.as_ref())?;
     crate::retrieval::vector::load_vec_extension(&conn)?;
     crate::migrate::ensure_schema_current(&conn)?;
-    advance_vec_index(&conn);
+    // Full opens (including the worker) advance derived mirrors. Enumerating
+    // profiles here scans every embedding on each hook and heartbeat.
     crate::memory::retrieval_enrichment::enforce_binary_policy_floor(&conn)?;
     Ok(conn)
 }
@@ -304,6 +305,28 @@ mod tests {
             conn.query_row("SELECT COUNT(*) FROM hook_rw_probe", [], |row| row.get(0))?;
 
         assert_eq!(count, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn hook_open_leaves_vector_maintenance_to_full_open() -> Result<()> {
+        let _dir = ScopedTestDataDir::new("hook-no-vec-maintenance");
+        let setup = open_db()?;
+        setup.execute("DROP TABLE memory_embedding_vec_state_v2", [])?;
+        drop(setup);
+        let has_state = |conn: &Connection| {
+            conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                               WHERE name='memory_embedding_vec_state_v2')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        let hook = open_db_for_hook()?;
+        assert!(crate::retrieval::vector::vec_extension_loaded(&hook));
+        assert!(!has_state(&hook)?);
+        drop(hook);
+        assert!(has_state(&open_db()?)?);
         Ok(())
     }
 

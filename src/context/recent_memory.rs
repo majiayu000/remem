@@ -51,7 +51,7 @@ pub(super) fn query_owner_included_memory_rows(
     params.push(Box::new(limit));
     params.push(Box::new(offset));
     let sql = format!(
-        "SELECT {}, {} FROM memories \
+        "SELECT {}, {} FROM memories NOT INDEXED \
          WHERE {} \
          ORDER BY updated_at_epoch DESC, id ASC LIMIT ?{} OFFSET ?{}",
         memory::MEMORY_COLS,

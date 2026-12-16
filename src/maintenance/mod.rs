@@ -101,6 +101,41 @@ pub struct CleanupReport {
     pub applied: Option<CleanupApplied>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub(crate) struct AuditRetentionPreview {
+    pub cutoff_epoch: i64,
+    pub older_dropped: i64,
+    pub protected_dropped: i64,
+    pub unreferenced_dropped: i64,
+}
+
+/// Advisory only. Never run this full history scan during normal cleanup.
+/// Membership sets avoid multiplying rows or scanning the usage and
+/// feedback tables once for every candidate.
+pub(crate) fn preview_audit_retention(
+    conn: &Connection,
+    cutoff_epoch: i64,
+) -> Result<AuditRetentionPreview> {
+    let (older_dropped, protected_dropped): (i64, i64) = conn.query_row(
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE
+             i.id IN (SELECT context_injection_item_id FROM memory_usage_events
+                      WHERE context_injection_item_id IS NOT NULL
+                      UNION ALL SELECT context_injection_item_id FROM memory_feedback
+                      WHERE context_injection_item_id IS NOT NULL)
+             OR i.injection_run_id IN (SELECT injection_run_id FROM context_bundle_audits))
+         FROM context_injection_items i
+         WHERE i.status = 'dropped' AND i.injected_at_epoch < ?1",
+        [cutoff_epoch],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(AuditRetentionPreview {
+        cutoff_epoch,
+        older_dropped,
+        protected_dropped,
+        unreferenced_dropped: older_dropped - protected_dropped,
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CleanupRun {
     pub id: i64,

@@ -310,6 +310,16 @@ renderer only on macOS/Linux; Windows fails closed (explicit error for
 
 ### 3. Background Distillation (Stop → summarize + worker)
 
+The Observe and Stop hooks persist only the current input. On the first
+pass and then at one-minute intervals the CLI worker claims at most eight
+records per spill queue for recovery. A one-shot worker does this once.
+The unprocessed suffix goes ahead of delayed retries. Failed attempts wait
+at least 1, 2, 4 and 8 minutes respectively. The fifth failure moves the
+record to the protected dead-letter queue. A newer committed Stop for the
+same host, project and session takes precedence over a delayed one. Recovery
+preserves Git evidence from the older Stop. Explicit extraction replay
+does not drain hook queues.
+
 ```
 Stop hook fires
        │
@@ -892,6 +902,7 @@ estimates or repriced rows from older schema versions; new Codex rows should use
 
 ```bash
 remem cleanup --dry-run --json    # Preview retention counts
+remem cleanup --dry-run --audit-retention --json  # Count old dropped candidates and references, read-only
 remem cleanup --dry-run --json --archived-failures
 remem cleanup                     # Apply cleanup
 ```

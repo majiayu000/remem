@@ -439,10 +439,11 @@ fn push_session_signal(
     project: &str,
     version: &mut DataVersionHintBuilder,
 ) -> Result<()> {
-    let mut stmt = conn.prepare(
+    let candidates = crate::project_alias::project_candidate_ids_sql("session_summaries", "?1");
+    let mut stmt = conn.prepare(&format!(
         "SELECT id, created_at_epoch, request, completed
-         FROM session_summaries
-         WHERE request IS NOT NULL AND request != ''
+         FROM session_summaries NOT INDEXED
+         WHERE id IN ({candidates}) AND request IS NOT NULL AND request != ''
            AND COALESCE(poisoning_status, 'legacy_unscanned') != 'quarantined'
            AND (session_row_id IS NULL
                 OR request NOT LIKE 'Captured event range %..%'
@@ -455,7 +456,7 @@ fn push_session_signal(
                 OR (owner_scope IS NULL AND project = ?1))
          ORDER BY created_at_epoch DESC
          LIMIT ?2",
-    )?;
+    ))?;
     let rows = stmt.query_map(
         rusqlite::params![project, SUMMARY_VERSION_SCAN_LIMIT],
         |row| {
@@ -591,8 +592,8 @@ fn memory_window_sql(
                 m.status, m.branch, m.scope, m.source_project, m.target_project,
                 m.owner_scope, m.owner_key, m.context_class, m.expires_at_epoch,
                 m.valid_from_epoch, m.valid_to_epoch, m.state_key_id, m.search_context
-         FROM memories m
-         WHERE m.status = 'active'
+         FROM memories m NOT INDEXED
+         WHERE m.id IN ({candidates}) AND m.status = 'active'
            AND (m.expires_at_epoch IS NULL OR m.expires_at_epoch > ?2)
            AND (m.state_key_id IS NULL OR NOT EXISTS (
                 SELECT 1 FROM memory_state_keys sk
@@ -610,7 +611,8 @@ fn memory_window_sql(
          ORDER BY m.updated_at_epoch DESC, m.id DESC
          LIMIT ?{}",
         search_filter.unwrap_or(""),
-        limit_param_index
+        limit_param_index,
+        candidates = crate::project_alias::project_candidate_ids_sql("memories", "?1"),
     )
 }
 

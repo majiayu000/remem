@@ -385,14 +385,16 @@ pub fn list_lessons_for_context(
         return Ok(vec![]);
     }
     let now = chrono::Utc::now().timestamp();
+    // Keep the small ranked lesson set on the outer side. A reorderable
+    // join can start from every active memory on a fresh SQLite connection.
     let mut stmt = conn.prepare(&format!(
         "SELECT {cols},
                 l.memory_id, l.confidence, l.reinforcement_count, l.source_evidence,
                 l.last_reinforced_at_epoch, l.stale_after_epoch, l.outcome_kind,
                 l.success_count, l.failure_count, l.recovery_count, l.correction_count,
                 l.revert_count
-         FROM memories m
-         JOIN memory_lessons l ON l.memory_id = m.id
+         FROM memory_lessons l
+         CROSS JOIN memories m ON m.id = l.memory_id
          WHERE m.memory_type = 'lesson'
            AND {current_filter}
            AND {policy_filter}

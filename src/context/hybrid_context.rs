@@ -207,7 +207,7 @@ fn query_local_entity_ids(
         "SELECT me.memory_id, COUNT(DISTINCT me.entity_id) AS shared_count
          FROM memory_entities me
          JOIN entities e ON e.id = me.entity_id
-         JOIN memories m ON m.id = me.memory_id
+         JOIN memories m NOT INDEXED ON m.id = me.memory_id
          WHERE {}
          GROUP BY me.memory_id
          ORDER BY shared_count DESC, m.updated_at_epoch DESC, me.memory_id DESC
@@ -341,7 +341,7 @@ fn query_local_vector_channel(
         &mut params,
     )?;
     let scope =
-        crate::retrieval::vector::VectorSearchScope::from_memory_predicates(conditions, params);
+        crate::retrieval::vector::VectorSearchScope::from_indexed_project(conditions, params);
     let outcome = crate::retrieval::vector::vector_search_embedding_with_scope(
         conn,
         &query_embedding,
