@@ -28,12 +28,13 @@ Drive lessons from lesson IDs. Use indexed scoped ID sets for project
 preferences, summaries, CurrentTruth peers and context reads. Keep every
 eligible peer in a selected slot, including suppressed and superseded rows.
 Preserve legacy ownership, aliases, suppression, deterministic sorting and
-gate invalidation. Prefer
-exact scoring for small eligible vector sets only when measured results
-agree with the existing search. Only full database opens, including the
-worker's, advance the derived vector index. Hook opens load the extension
-and check schema and policy. Avoid new indexes, global statistics changes,
-and stale cached context.
+gate invalidation. Prefer exact scoring for small eligible vector sets only
+when measured results agree with the existing search. Both `open_db` and
+`open_db_no_migrate` advance the derived vector index. SessionStart, other
+hook opens and heartbeat retirement load the extension and check schema
+and policy without advancing backfill. Verify that the 10,000-row benchmark
+reaches indexed search through ordinary non-migrating opens. Avoid new
+indexes, global statistics changes, and stale cached context.
 
 Inspect retention eligibility using existing audit references. Report queue
 age by task kind. Do not automatically delete history, change database

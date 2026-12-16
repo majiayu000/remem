@@ -87,8 +87,9 @@ For a ready profile, when the indexed context scope fits entirely within
 the candidate window, the executor can score authoritative source rows with
 sqlite-vec's scalar cosine function. It rechecks the complete predicate and
 profile before ordering by distance and ID. The size probe only chooses a
-plan. Larger scopes continue to use prefiltered vec0. Full database opens
-advance mirror backfill. The schema-check-only hook open skips maintenance.
+plan. Larger scopes continue to use prefiltered vec0. Both ordinary opens
+and `open_db_no_migrate` advance mirror backfill. Hook opens and heartbeat
+retirement skip vector maintenance.
 
 When the profile index is unavailable or rebuilding, the same scope executes
 against authoritative embeddings as a streaming exact cosine scan. A bounded

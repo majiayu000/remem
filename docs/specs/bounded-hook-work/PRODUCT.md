@@ -18,6 +18,8 @@ current-truth checks, provenance and attribution.
 - Context text, ordering, scope, invalidation, and audit dispositions must
   agree on the same inputs, including positive and empty recall. Only adopt
   a different vector execution path if it preserves retrieval quality.
+- Hook reads leave vector backfill to ordinary connections. Opening a
+  current store without migrations must still advance the bounded backfill.
 - Operators can see which older dropped candidates could be summarized and
   how the extraction backlog is distributed. Keep historical data intact
   pending an explicit retention decision.

@@ -9,7 +9,7 @@ pub(super) fn open_context_connection_or_error(
     request: &ContextRequest,
     policy: &ContextPolicy,
 ) -> std::result::Result<rusqlite::Connection, Box<RenderedContext>> {
-    match crate::db::open_db_no_migrate() {
+    match crate::db::open_db_without_vector_maintenance() {
         Ok(conn) => Ok(conn),
         Err(error) => {
             crate::log::error(

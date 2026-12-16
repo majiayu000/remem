@@ -128,6 +128,14 @@ fn advance_vec_index(conn: &Connection) {
 }
 
 pub fn open_db_no_migrate() -> Result<Connection> {
+    let conn = open_db_without_vector_maintenance()?;
+    advance_vec_index(&conn);
+    Ok(conn)
+}
+
+/// Validate an existing store without scanning all embedding profiles on
+/// each hook invocation or when retiring the worker heartbeat.
+pub(crate) fn open_db_without_vector_maintenance() -> Result<Connection> {
     let path = try_db_path()?;
     let key = super::crypto::require_cipher_key_or_plaintext_override()?;
     if !path.exists() {
@@ -137,14 +145,12 @@ pub fn open_db_no_migrate() -> Result<Connection> {
     let conn = open_configured_existing_read_write_connection(&path, key.as_ref())?;
     crate::retrieval::vector::load_vec_extension(&conn)?;
     crate::migrate::ensure_schema_current(&conn)?;
-    // Full opens (including the worker) advance derived mirrors. Enumerating
-    // profiles here scans every embedding on each hook and heartbeat.
     crate::memory::retrieval_enrichment::enforce_binary_policy_floor(&conn)?;
     Ok(conn)
 }
 
 pub fn open_db_for_hook() -> Result<Connection> {
-    let conn = open_db_no_migrate().context(
+    let conn = open_db_without_vector_maintenance().context(
         "hook database open requires an existing current schema without drift; run `remem install` outside the hook path",
     )?;
     Ok(conn)
@@ -309,7 +315,7 @@ mod tests {
     }
 
     #[test]
-    fn hook_open_leaves_vector_maintenance_to_full_open() -> Result<()> {
+    fn hook_open_leaves_vector_maintenance_to_ordinary_opens() -> Result<()> {
         let _dir = ScopedTestDataDir::new("hook-no-vec-maintenance");
         let setup = open_db()?;
         setup.execute("DROP TABLE memory_embedding_vec_state_v2", [])?;
@@ -326,6 +332,10 @@ mod tests {
         assert!(crate::retrieval::vector::vec_extension_loaded(&hook));
         assert!(!has_state(&hook)?);
         drop(hook);
+        let ordinary = open_db_no_migrate()?;
+        assert!(has_state(&ordinary)?);
+        ordinary.execute("DROP TABLE memory_embedding_vec_state_v2", [])?;
+        drop(ordinary);
         assert!(has_state(&open_db()?)?);
         Ok(())
     }
