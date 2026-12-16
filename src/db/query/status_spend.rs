@@ -192,6 +192,24 @@ struct LatestRelevanceSpend {
     total_char_limit_count: i64,
 }
 
+// The session index starts with host. Seek each successive host key
+// instead of scanning every item for DISTINCT or assuming a fixed host list.
+const LATEST_RELEVANCE_POLICY_SQL: &str = "
+    WITH RECURSIVE audit_hosts(host) AS (
+        SELECT MIN(host) FROM context_injection_items
+        UNION ALL
+        SELECT (SELECT MIN(i.host) FROM context_injection_items i
+                WHERE i.host > audit_hosts.host)
+        FROM audit_hosts WHERE host IS NOT NULL
+    )
+    SELECT injection_run_id, score, provenance
+    FROM context_injection_items
+    WHERE host IN (SELECT host FROM audit_hosts)
+      AND session_id = ?1
+      AND item_kind = 'sessionstart_relevance_policy'
+    ORDER BY injected_at_epoch DESC, id DESC
+    LIMIT 1";
+
 fn query_latest_relevance_spend(
     conn: &Connection,
     session_id: &str,
@@ -203,22 +221,13 @@ fn query_latest_relevance_spend(
         });
     }
     let policy = conn
-        .query_row(
-            "SELECT injection_run_id, score, provenance
-             FROM context_injection_items
-             WHERE session_id = ?1
-               AND item_kind = 'sessionstart_relevance_policy'
-             ORDER BY injected_at_epoch DESC, id DESC
-             LIMIT 1",
-            params![session_id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<f64>>(1)?,
-                    row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                ))
-            },
-        )
+        .query_row(LATEST_RELEVANCE_POLICY_SQL, params![session_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, Option<f64>>(1)?,
+                row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
+        })
         .optional()?;
     let Some((run_id, threshold, provenance)) = policy else {
         return Ok(LatestRelevanceSpend {
@@ -350,15 +359,19 @@ mod tests {
             CREATE TABLE context_injection_items (
                 id INTEGER PRIMARY KEY,
                 injection_run_id TEXT NOT NULL,
+                host TEXT NOT NULL DEFAULT 'codex-cli',
                 session_id TEXT,
                 item_kind TEXT NOT NULL,
                 channel TEXT NOT NULL,
                 score REAL,
+                render_order INTEGER,
                 status TEXT NOT NULL,
                 drop_reason TEXT,
                 provenance TEXT,
                 injected_at_epoch INTEGER NOT NULL
-            );"
+            );
+            CREATE INDEX idx_context_injection_items_session
+                ON context_injection_items(host, session_id, injected_at_epoch, render_order);"
         ))
         .expect("status spend schema should be created");
     }
@@ -490,6 +503,57 @@ mod tests {
         assert_eq!(spend.relevance_final_injected_count, 1);
         assert_eq!(spend.relevance_below_threshold_count, 1);
         assert_eq!(spend.relevance_k_limited_count, 1);
+        Ok(())
+    }
+
+    #[test]
+    fn missing_session_skips_unrelated_audit_history() -> Result<()> {
+        let conn = Connection::open_in_memory()?;
+        setup_status_spend_schema(&conn, true);
+        conn.execute_batch(
+            "WITH RECURSIVE items(n) AS (
+                 VALUES(1) UNION ALL SELECT n + 1 FROM items WHERE n < 2048
+             )
+             INSERT INTO context_injection_items
+                 (injection_run_id, session_id, item_kind, channel, status, injected_at_epoch)
+             SELECT 'run-' || n, 'session-' || n, 'memory', 'lessons', 'dropped', n
+             FROM items;",
+        )?;
+
+        let mut stmt = conn.prepare(LATEST_RELEVANCE_POLICY_SQL)?;
+        assert!(!stmt.exists(["missing"])?);
+        // A full scan would take at least one VM step per unrelated item.
+        assert!(stmt.get_status(rusqlite::StatementStatus::VmStep) < 2048);
+        Ok(())
+    }
+
+    #[test]
+    fn latest_relevance_uses_epoch_then_row_id_across_all_hosts() -> Result<()> {
+        let conn = Connection::open_in_memory()?;
+        setup_status_spend_schema(&conn, true);
+        conn.execute_batch(
+            "INSERT INTO context_injection_items
+             (injection_run_id, host, session_id, item_kind, channel, status, provenance, injected_at_epoch)
+             VALUES
+             ('key:20:hash:old', 'codex-cli', 'shared', 'sessionstart_relevance_policy',
+              'policy', 'injected', 'state=first', 20),
+             ('0123456789abcdef0123456789abcdef', 'retired-host', 'shared', 'sessionstart_relevance_policy',
+              'policy', 'injected', 'state=latest', 20),
+             ('0123456789abcdef0123456789abcdef', 'retired-host', 'shared', 'memory',
+              'lessons', 'injected', '', 20),
+             ('old', 'claude-code', 'shared', 'sessionstart_relevance_policy',
+              'policy', 'injected', 'state=older', 19),
+             ('other', 'retired-host', 'other', 'sessionstart_relevance_policy',
+              'policy', 'injected', 'state=other', 21);",
+        )?;
+
+        let spend = query_latest_relevance_spend(&conn, "shared")?;
+        assert_eq!(spend.state, "latest");
+        assert_eq!(spend.final_injected_count, 1);
+        assert_eq!(
+            query_latest_relevance_spend(&conn, "missing")?.state,
+            "unavailable"
+        );
         Ok(())
     }
 
