@@ -26,14 +26,24 @@ enum ExtractionTaskOutcome {
     Waiting(String),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExtractionStep {
+    Idle,
+    DependencyWait,
+    WorkItem,
+}
+
 pub(crate) async fn run_next(
+    conn: &mut rusqlite::Connection,
     lease_owner: &str,
     lease_secs: i64,
     timeout_secs: u64,
-) -> Result<bool> {
-    let mut conn = db::open_db()?;
-    let Some(mut task) = db::claim_next_extraction_task(&mut conn, lease_owner, lease_secs)? else {
-        return Ok(false);
+    include_graph: bool,
+) -> Result<ExtractionStep> {
+    let Some(mut task) =
+        db::claim_next_extraction_task_with_graph(conn, lease_owner, lease_secs, include_graph)?
+    else {
+        return Ok(ExtractionStep::Idle);
     };
 
     crate::log::info(
@@ -53,11 +63,10 @@ pub(crate) async fn run_next(
         process_extraction_task(&mut task),
     )
     .await;
-    let conn = db::open_db()?;
     match timed {
         Ok(Ok(ExtractionTaskOutcome::Done { to_event_id })) => {
             db::mark_extraction_task_done(
-                &conn,
+                conn,
                 task.id,
                 lease_owner,
                 completed_boundary(&task, to_event_id)?,
@@ -66,17 +75,11 @@ pub(crate) async fn run_next(
         }
         Ok(Ok(ExtractionTaskOutcome::Deferred(msg))) => {
             let backoff = retry_backoff_secs(task.attempts);
-            db::defer_claimed_extraction_task(&conn, &task, lease_owner, &msg, backoff)?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            db::defer_claimed_extraction_task(conn, &task, lease_owner, &msg, backoff)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
         Ok(Ok(ExtractionTaskOutcome::Waiting(msg))) => {
-            db::wait_extraction_task(
-                &conn,
-                task.id,
-                lease_owner,
-                &msg,
-                DEPENDENCY_WAIT_RETRY_SECS,
-            )?;
+            db::wait_extraction_task(conn, task.id, lease_owner, &msg, DEPENDENCY_WAIT_RETRY_SECS)?;
             crate::log::warn(
                 "worker",
                 &format!(
@@ -86,34 +89,29 @@ pub(crate) async fn run_next(
                     DEPENDENCY_WAIT_RETRY_SECS
                 ),
             );
+            return Ok(ExtractionStep::DependencyWait);
         }
         Ok(Err(e)) => {
             let msg = e.to_string();
             let backoff = retry_backoff_secs(task.attempts);
-            db::mark_claimed_extraction_task_error_or_retry(
-                &conn,
-                &task,
-                lease_owner,
-                &e,
-                backoff,
-            )?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            db::mark_claimed_extraction_task_error_or_retry(conn, &task, lease_owner, &e, backoff)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
         Err(_) => {
             let msg = format!("extraction task timed out after {}s", timeout_secs);
             let backoff = retry_backoff_secs(task.attempts);
             db::mark_claimed_extraction_task_failed_or_retry(
-                &conn,
+                conn,
                 &task,
                 lease_owner,
                 &msg,
                 backoff,
             )?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
     }
 
-    Ok(true)
+    Ok(ExtractionStep::WorkItem)
 }
 
 pub(crate) async fn run_claimed_exact(

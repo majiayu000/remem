@@ -280,7 +280,11 @@ unfinished members again if the attempt fails.
 
 Workers persist fair queue and stage/project claim order, so continuing capture
 in a busy project leaves room for downstream extraction and durable jobs across
-once-worker restarts. The existing once-worker admission budget still applies.
+once-worker restarts. A `worker --once` run admits up to four potential AI work
+items and stops admitting new work after 180 seconds. It can also check up to
+eight graph tasks blocked on memory extraction or human review, then continue
+with other stages and jobs. Waiting tasks retain their retry allowance and
+become eligible for another check after five minutes.
 
 Generated memory is treated as untrusted until it passes source-support,
 secret, instruction-pattern, scope, and lifecycle checks. Unsafe content is

@@ -28,12 +28,14 @@ const EMBEDDING_BACKFILL_IDLE_BATCH_SIZE: i64 = 128;
 const RULE_COMPILATION_SWEEP_INTERVAL_SECS: u64 = 60;
 const RETRIEVAL_ENRICHMENT_INTERVAL: Duration = Duration::from_secs(60);
 const ONCE_WORKER_MAX_WORK_ITEMS: usize = 4;
+const ONCE_WORKER_MAX_DEPENDENCY_WAITS: usize = 8;
 const ONCE_WORKER_MAX_ELAPSED: Duration = Duration::from_secs(180);
 
 struct WorkerRunBudget {
     once: bool,
     started_at: Instant,
     work_items: usize,
+    dependency_waits: usize,
 }
 
 impl WorkerRunBudget {
@@ -42,6 +44,7 @@ impl WorkerRunBudget {
             once,
             started_at,
             work_items: 0,
+            dependency_waits: 0,
         }
     }
 
@@ -57,6 +60,35 @@ impl WorkerRunBudget {
 
     fn record_work_items(&mut self, count: usize) {
         self.work_items = self.work_items.saturating_add(count);
+    }
+
+    fn allows_graph(&self) -> bool {
+        !self.once || self.dependency_waits < ONCE_WORKER_MAX_DEPENDENCY_WAITS
+    }
+
+    async fn run_extraction(
+        &mut self,
+        conn: &mut rusqlite::Connection,
+        lease_owner: &str,
+    ) -> Result<bool> {
+        use crate::extraction_worker::{run_next, ExtractionStep};
+
+        match run_next(
+            conn,
+            lease_owner,
+            JOB_LEASE_SECS,
+            EXTRACTION_TASK_TIMEOUT_SECS,
+            self.allows_graph(),
+        )
+        .await?
+        {
+            ExtractionStep::Idle => return Ok(false),
+            ExtractionStep::DependencyWait => {
+                self.dependency_waits = self.dependency_waits.saturating_add(1);
+            }
+            ExtractionStep::WorkItem => self.record_work_items(1),
+        }
+        Ok(true)
     }
 
     fn exhaustion_reason(&self, now: Instant) -> Option<&'static str> {
@@ -79,10 +111,11 @@ fn stop_for_exhausted_once_budget(run_budget: &WorkerRunBudget, now: Instant) ->
     crate::log::info(
         "worker",
         &format!(
-            "once budget exhausted reason={reason} work_items={} max_work_items={} max_elapsed_secs={}",
+            "once budget exhausted reason={reason} work_items={} max_work_items={} max_elapsed_secs={} dependency_waits={}",
             run_budget.work_items,
             ONCE_WORKER_MAX_WORK_ITEMS,
             ONCE_WORKER_MAX_ELAPSED.as_secs(),
+            run_budget.dependency_waits,
         ),
     );
     true
@@ -494,16 +527,9 @@ pub(crate) async fn run_with_hook_recovery(
         if stop_for_exhausted_once_budget(&run_budget, Instant::now()) {
             break;
         }
-        let extraction_first = db::preferred_worker_queue(&conn)? != Some(db::WorkerQueue::Job);
-        if extraction_first
-            && crate::extraction_worker::run_next(
-                &lease_owner,
-                JOB_LEASE_SECS,
-                EXTRACTION_TASK_TIMEOUT_SECS,
-            )
-            .await?
-        {
-            run_budget.record_work_items(1);
+        let preferred = db::preferred_worker_queue(&conn)?;
+        let extraction_first = preferred != Some(db::WorkerQueue::Job);
+        if extraction_first && run_budget.run_extraction(&mut conn, &lease_owner).await? {
             continue;
         }
 
@@ -572,18 +598,19 @@ pub(crate) async fn run_with_hook_recovery(
             if stop_for_exhausted_once_budget(&run_budget, Instant::now()) {
                 break;
             }
-            if crate::extraction_worker::run_next(
-                &lease_owner,
-                JOB_LEASE_SECS,
-                EXTRACTION_TASK_TIMEOUT_SECS,
-            )
-            .await?
-            {
-                run_budget.record_work_items(1);
+            if run_budget.run_extraction(&mut conn, &lease_owner).await? {
                 continue;
             }
         }
 
+        // Work hidden by this pass's graph cap does not make the worker idle.
+        if !run_budget.allows_graph() && preferred.is_some() {
+            crate::log::info(
+                "worker",
+                "once graph wait limit reached with work still due",
+            );
+            break;
+        }
         let enrichment_now = Instant::now();
         if retrieval_enrichment_schedule.is_due(enrichment_now) {
             let outcome = crate::memory::retrieval_enrichment::run_idle_retrieval_enrichment(

@@ -30,10 +30,31 @@ fn once_budget_caps_work_items_and_elapsed_time() {
 }
 
 #[test]
+fn dependency_cap_is_independent_of_work_items_and_the_deadline() {
+    let start = Instant::now();
+    let mut budget = WorkerRunBudget::new(true, start);
+    budget.dependency_waits = ONCE_WORKER_MAX_DEPENDENCY_WAITS - 1;
+    assert!(budget.allows_graph());
+    budget.dependency_waits += 1;
+    assert!(!budget.allows_graph());
+    assert_eq!(
+        budget.remaining_work_items(start),
+        ONCE_WORKER_MAX_WORK_ITEMS
+    );
+    assert_eq!(
+        budget.remaining_work_items(start + ONCE_WORKER_MAX_ELAPSED),
+        0
+    );
+    assert!(WorkerRunBudget::new(true, start).allows_graph());
+}
+
+#[test]
 fn daemon_budget_is_unlimited() {
     let start = Instant::now();
     let mut budget = WorkerRunBudget::new(false, start);
     budget.record_work_items(usize::MAX);
+    budget.dependency_waits = usize::MAX;
+    assert!(budget.allows_graph());
 
     assert_eq!(
         budget.remaining_work_items(start + ONCE_WORKER_MAX_ELAPSED),

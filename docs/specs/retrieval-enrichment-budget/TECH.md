@@ -55,6 +55,16 @@ check runs between items and does not cancel a provider request already in
 flight. Daemon mode does not use the process-lifetime item budget; its
 enrichment lane remains rate-limited independently.
 
+Only a graph dependency wait determined before generation and durably
+rescheduled under the current lease is exempt from the shared item count.
+Track at most eight such waits per once run. After eight, exclude graph tasks
+from subsequent claims in this run. Continue admitting other extraction and
+job work under the original deadline. When the graph cap hides ready work,
+finish the once run before idle work. Keep normal idle scheduling when
+neither lane has any eligible tasks. Charge errors,
+timeouts, deferrals and successful completions conservatively as work items.
+Do not infer model usage from error text or a previous attempt.
+
 The schedule remains after current extraction tasks and durable jobs, and
 before embedding backfill. Automatic capture remains unchanged.
 

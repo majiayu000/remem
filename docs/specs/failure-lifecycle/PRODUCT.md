@@ -127,6 +127,12 @@ a once worker does not reset fairness. A group without eligible work consumes no
 turn, including a future retry or a rule-compilation successor blocked by its
 active predecessor.
 
+Graph work waiting on memory processing or a human review retains its
+five-minute recheck and retry allowance. A bounded set of these local checks
+can share one invocation with eligible work. Among equally prioritized graph
+tasks in the same group, time spent ineligible does not give a recheck
+precedence over a task that was ready throughout.
+
 The once-worker four-item / 180-second admission budget, early local cleanup,
 idle-only historical drain and retrieval enrichment, exact-replay isolation,
 and per-task retry/timeout rules remain in force. Fairness orders claims, not

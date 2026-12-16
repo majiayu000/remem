@@ -373,7 +373,13 @@ Stop hook fires
 A once worker shares a process-local budget of four potential AI work items
 across extraction tasks, Compress/Dream jobs, and retrieval enrichment, and
 stops admitting new work after 180 seconds. The budget is checked between
-items; an already-running provider call keeps its surface-specific timeout.
+items. An already-running provider call keeps its surface-specific timeout.
+Only graph dependency waits rescheduled before generation are counted
+separately. After eight waits, the remaining claims in this once run skip
+the graph stage. Rechecks retain their five-minute timer and take their
+place in the group by time eligible. Remaining graph work hidden by the cap
+keeps this run out of idle enrichment. A genuinely idle queue can still
+admit enrichment under the shared budget.
 Daemon workers remain long-running, with the retrieval-enrichment interval
 providing the background rate limit.
 

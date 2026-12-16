@@ -28,6 +28,10 @@ billing unit used by those models and must not be presented as USD truth.
 - A once worker processes at most four potential AI work items across current
   extraction tasks, AI-backed durable jobs, and retrieval enrichment; it
   also stops admitting new work after 180 seconds.
+- Up to eight graph dependency waits can be handled locally in the same
+  invocation. Four tasks awaiting evidence review must leave capacity for
+  the next runnable task. Longer runs of waits leave capacity for other
+  extraction stages and durable jobs. Reviews stay open until resolved.
 - Ready extraction and durable-job lanes, and stage/host/project groups within
   them, receive service according to persisted fair claim order. Continuous
   capture cannot monopolize every once-worker admission (Refs #1105).
