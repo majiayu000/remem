@@ -224,8 +224,8 @@ fn query_search_10k_corpus_reports_phase_timings() -> Result<()> {
         explain
             .timings
             .iter()
-            .any(|timing| timing.phase == "vector_load_embeddings"),
-        "integrated latency harness must exercise vector embedding load: {:#?}",
+            .any(|timing| timing.phase == "vector_exact_scan"),
+        "in-memory corpus must exercise the exact vector scan: {:#?}",
         explain.timings
     );
     let vector = explain
@@ -233,9 +233,10 @@ fn query_search_10k_corpus_reports_phase_timings() -> Result<()> {
         .iter()
         .find(|channel| channel.name == "vector" && channel.enabled)
         .expect("integrated latency harness must exercise enabled vector channel");
-    assert!(
-        vector.candidates_scanned.unwrap_or_default() > 0,
-        "integrated latency harness must report vector candidate scan count: {vector:#?}"
+    assert_eq!(
+        vector.candidates_scanned,
+        Some(10_000),
+        "exact scan must cover all seeded candidates: {vector:#?}"
     );
     assert!(
         elapsed.as_secs_f64() < 5.0,
@@ -372,13 +373,16 @@ fn seed_sessionstart_staleness_corpus(
                     source_epoch
                 ],
             )?;
+            // Seed explicit user decisions so the provenance gate admits the
+            // rows whose linked commits exercise both source-anchor states.
             transaction.execute(
                 "INSERT INTO memories(
                      id, session_id, project, topic_key, title, content, memory_type,
-                     files, created_at_epoch, updated_at_epoch, status, branch, scope
+                     files, created_at_epoch, updated_at_epoch, status, branch, scope,
+                     source_trust_class
                  ) VALUES (
                      ?1, ?2, ?3, ?4, ?5, ?6, 'decision', ?7,
-                     ?8, ?8, 'active', 'main', 'project'
+                     ?8, ?8, 'active', 'main', 'project', 'user_prompt'
                  )",
                 params![
                     memory_id,
