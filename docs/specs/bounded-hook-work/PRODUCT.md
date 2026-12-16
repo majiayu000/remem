@@ -38,7 +38,8 @@ current-truth checks, provenance and attribution.
   across all recorded hosts without scanning unrelated sessions.
 - A prompt retry may receive its own candidates again. A different turn in
   the same host, session and project (including an alias) must still respect
-  earlier injections. All items in a prompt run share an event identity.
+  earlier injections, including when the next prompt uses another binary.
+  All items in a prompt run share the session-qualified event identity.
   Keep SessionStart gate identity and historical audit records intact.
 - Audit totals, status, channel, reason and staleness breakdowns must agree
   with the same set of items, including missing values and tied counts.

@@ -256,10 +256,8 @@ default) and identifies references from usage, feedback or retained bundles.
 It can take time on large databases. It never deletes audit records.
 
 When inspecting `context_injection_items`, use `injection_run_id` to group
-one invocation. New UserPromptSubmit events store `prompt-event:<event id>`
-alongside the host, project and session columns. Include those columns when
-looking up an event. Earlier rows retain their session-qualified keys.
-SessionStart gate keys are unchanged. The audit breakdown in
+one invocation. SessionStart and UserPromptSubmit retain their existing
+session and event keys. The audit breakdown in
 `remem doctor --json` reads the full item history in a single pass.
 Checks in the same doctor report share one set of system counters. Each
 new report queries the database again.

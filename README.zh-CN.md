@@ -186,9 +186,8 @@ worker 安排每日清理时，会开始分批合并记忆全文索引。常驻 
 保留期（默认 30 天）的未注入候选，以及其中仍被使用记录、反馈或保留的
 Bundle 引用的条数。这个命令需要扫描历史审计，不会删除数据。
 
-按 `injection_run_id` 可以查到一次注入的全部候选。新的用户提示审计以
-`prompt-event:<事件 ID>` 记录事件，查询时还要指定宿主、项目和会话。
-历史记录和 SessionStart 的去重键保持原样。`remem doctor --json`
+按 `injection_run_id` 可以查到一次注入的全部候选。SessionStart 和
+UserPromptSubmit 的会话键与事件键保持原样。`remem doctor --json`
 只扫描一次候选明细来统计各类分布。同一次诊断中的多项检查共用一份系统统计。
 
 模型生成的内容要经过来源支持、secret、instruction pattern、scope 和生命周期

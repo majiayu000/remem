@@ -68,13 +68,12 @@ For session spend, seek successive distinct host keys in the existing
 host/session index, then look up the requested session for those hosts.
 Preserve the global timestamp and row ID tie-break, including older hosts.
 
-Store `prompt-event:<event id>` on new UserPromptSubmit items. The host,
-project and session columns already scope the event. A session gate key
-continues to identify the whole session. In the scoped query, exclude
-the current event across every accepted project prefix, including the
-event alone. Treat the event ID as opaque, even when it or the project
-contains a delimiter. Keep the full key on SessionStart and do not rewrite
-stored rows. Measure encrypted pages including all four item indexes.
+Keep the session-qualified UserPromptSubmit key on every candidate.
+A reader continuing the same conversation uses this prefix to find earlier
+injections. Pass the opaque event ID directly to the retry exclusion query
+and qualify it for each accepted project alias. Never parse an event ID out
+of a composite string. Compare the next turn after switching binaries in
+either direction and verify that a retry still sees its own candidates.
 
 Read the five audit distributions and total in one streaming
 pass over status, channel, drop reason and staleness. Count missing reasons

@@ -69,7 +69,7 @@ fn prior_alias_project_audit_suppresses_canonical_reinjection() -> Result<()> {
 }
 
 #[test]
-fn prompt_event_key_uses_the_stored_scope_and_preserves_opaque_ids() -> Result<()> {
+fn prompt_event_key_keeps_the_session_prefix_and_opaque_id() -> Result<()> {
     let conn = setup_review_conn()?;
     let project = "/tmp/remem/:prompt-event:/ambiguous";
     let session_id = "sess-prompt-event-delimiter";
@@ -99,8 +99,11 @@ fn prompt_event_key_uses_the_stored_scope_and_preserves_opaque_ids() -> Result<(
         gate_mode: None,
     };
     let event = "evt-prior:prompt-event:tail";
-    let prior_key = prompt_injection_key(event);
-    assert_eq!(prior_key, format!("prompt-event:{event}"));
+    let prior_key = prompt_injection_key(&invocation, event);
+    assert_eq!(
+        prior_key,
+        format!("session:{project}:{session_id}:prompt-event:{event}")
+    );
     let decision = ContextGateDecision {
         output: "# remem prompt candidate index\n".to_string(),
         action: ContextGateAction::Bypassed,
@@ -161,13 +164,13 @@ fn retries_ignore_only_the_current_event_across_aliases() -> Result<()> {
          SELECT id, host, project, session, key, 'prompt_submit', 'prompt_submit',
                 'memory', id, 'prompt_submit', 'injected', 1
          FROM (
-            SELECT 1 id, 'codex-cli' host, ?1 project, 'sess' session, 'prompt-event:now' key
+            SELECT 1 id, 'codex-cli' host, ?1 project, 'sess' session, 'session:' || ?1 || ':sess:prompt-event:now' key
             UNION ALL SELECT 2, 'codex-cli', ?2, 'sess', 'session:' || ?2 || ':sess:prompt-event:now'
-            UNION ALL SELECT 3, 'codex-cli', ?2, 'sess', 'prompt-event:now:later'
+            UNION ALL SELECT 3, 'codex-cli', ?2, 'sess', 'session:' || ?2 || ':sess:prompt-event:now:later'
             UNION ALL SELECT 4, 'codex-cli', ?1, 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
-            UNION ALL SELECT 5, 'codex-cli', ?1, 'other', 'prompt-event:prior'
-            UNION ALL SELECT 6, 'codex-cli', '/unrelated', 'sess', 'prompt-event:prior'
-            UNION ALL SELECT 7, 'claude-code', ?1, 'sess', 'prompt-event:prior'
+            UNION ALL SELECT 5, 'codex-cli', ?1, 'other', 'session:' || ?1 || ':sess:prompt-event:prior'
+            UNION ALL SELECT 6, 'codex-cli', '/unrelated', 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
+            UNION ALL SELECT 7, 'claude-code', ?1, 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
          )",
         params![canonical, alias],
     )?;

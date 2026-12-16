@@ -6,9 +6,11 @@ use anyhow::Result;
 
 const PROMPT_PREFIX: &str = "prompt-event:";
 
-pub(super) fn prompt_injection_key(event_id: &str) -> String {
-    // Each item already records the host, project and session.
-    format!("{PROMPT_PREFIX}{event_id}")
+pub(super) fn prompt_injection_key(invocation: &ContextInvocation, event_id: &str) -> String {
+    format!(
+        "{}:{PROMPT_PREFIX}{event_id}",
+        injection_key_for_audit(invocation)
+    )
 }
 
 pub(super) fn previously_injected_memory_ids(
@@ -21,9 +23,9 @@ pub(super) fn previously_injected_memory_ids(
     };
     let projects = crate::project_alias::project_filter_values(conn, &invocation.project)?;
     let mut keys = Vec::with_capacity(projects.len());
-    // Apply the same retry exclusion to event keys and session-qualified
-    // keys across all aliases. Event IDs can themselves contain delimiters.
-    let mut prompt_key_prefixes = vec![PROMPT_PREFIX.to_owned()];
+    // A project or an event ID may itself contain the delimiter. Qualify the
+    // original ID for each alias rather than splitting a stored key.
+    let mut prompt_key_prefixes = Vec::with_capacity(projects.len());
     for project in &projects {
         let mut scoped_invocation = invocation.clone();
         scoped_invocation.project = project.clone();
