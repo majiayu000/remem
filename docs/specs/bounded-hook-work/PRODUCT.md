@@ -32,6 +32,13 @@ current-truth checks, provenance and attribution.
 - Reduce redundant storage for new audits while retaining every candidate,
   decision, reason and bundle link. Session spend must find the latest policy
   across all recorded hosts without scanning unrelated sessions.
+- A prompt retry may receive its own candidates again. A different turn in
+  the same host, session and project (including an alias) must still respect
+  earlier injections. All items in a prompt run share an event identity.
+  Keep SessionStart gate identity and historical audit records intact.
+- Audit totals, status, channel, reason and staleness breakdowns must agree
+  with the same set of items, including missing values and tied counts.
+  The diagnostic must not sort the entire audit history in memory.
 
 Measure full hook wall time and compare tail latency on identical isolated
 stores. Reject changes that lose evidence or turn latency goals into silent

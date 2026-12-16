@@ -60,6 +60,25 @@ For session spend, seek successive distinct host keys in the existing
 host/session index, then look up the requested session for those hosts.
 Preserve the global timestamp and row ID tie-break, including older hosts.
 
+Store `prompt-event:<event id>` on new UserPromptSubmit items. The host,
+project and session columns already scope the event. A session gate key
+continues to identify the whole session. In the scoped query, exclude
+the current event across every accepted project prefix, including the
+event alone. Treat the event ID as opaque, even when it or the project
+contains a delimiter. Keep the full key on SessionStart and do not rewrite
+stored rows. Measure encrypted pages including all four item indexes.
+
+Read the five audit distributions and total in one streaming
+pass over status, channel, drop reason and staleness. Count missing reasons
+as `none` and missing labels as `unknown`. Preserve descending frequency
+with lexical ties for the first three distributions and lexical order for
+both label distributions. Memory should grow only with distinct buckets.
+
+Compare first calls on private physical copies separately from repeated
+invocations and copy-on-write clones. Report process start to first output
+and exit. Compare query reads on projects with and without eligible lessons.
+Keep database encryption, durability, ranking and visibility unchanged.
+
 Inspect retention eligibility using existing audit references. Report queue
 age by task kind. Do not automatically delete history, change database
 encryption, or start extra provider work. Compare release binaries with

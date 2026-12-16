@@ -250,6 +250,13 @@ scan counts rows older than the context gate retention window (30 days by
 default) and identifies references from usage, feedback or retained bundles.
 It can take time on large databases. It never deletes audit records.
 
+When inspecting `context_injection_items`, use `injection_run_id` to group
+one invocation. New UserPromptSubmit events store `prompt-event:<event id>`
+alongside the host, project and session columns. Include those columns when
+looking up an event. Earlier rows retain their session-qualified keys.
+SessionStart gate keys are unchanged. The audit breakdown in
+`remem doctor --json` reads the full item history in a single pass.
+
 Malformed generated extraction responses retry with the existing bounded
 backoff while keeping the same source evidence. Invalid stored evidence still
 requires repair; exhausted model attempts preserve raw capture and replay
