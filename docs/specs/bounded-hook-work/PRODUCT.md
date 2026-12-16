@@ -11,6 +11,7 @@ current-truth checks, provenance and attribution.
 
 - A new event is recorded or durably spilled on its own merits. A backlog,
   missing historical transcript, or corrupt spill cannot block the live hook.
+  Writing a diagnostic must not enumerate all historical spill files.
 - The worker recovers transient failures after restart. Persistent failures are
   visible and quarantined with the protected payload intact. A newer live Stop
   wins for the same host, project and session. Commit evidence remains usable.

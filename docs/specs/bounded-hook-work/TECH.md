@@ -13,6 +13,10 @@ Quarantine malformed input and fifth failures in the existing dead-letter
 queue. Log a failure to persist or restore. No per-claim lock file is needed
 for a retry file owned exclusively by a claimant.
 
+Keep the log lock independent of data-directory size. Check only the numbered
+files the logger can produce when enforcing retention, including gaps after
+a retention reduction. Keep diagnostics and current-event logging enabled.
+
 Check for a committed live Stop before replaying older input. Scope the check
 to host, project, and session, and preserve the evidence-only path. Exercise
 new appends, stale claims, interrupted replay, failed live writes and duplicate

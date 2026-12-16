@@ -10,6 +10,7 @@
 ### Changed
 
 - Recover earlier tool and Stop spills in bounded background batches. The worker backs off failed records and keeps exhausted retries in the protected dead-letter queue.
+- Bound log rotation checks so logging a live hook no longer walks an entire directory of old spill files.
 - Narrow project context and duplicate-injection reads while preserving scope, ordering, and audit evidence.
 
 ## [0.7.19] - Unreleased

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::config::{
     file_logging_suppressed, log_lock_path, log_policy, log_rotation_issue_path, rotated_log_path,
-    InvalidLogEnv, LogPolicy,
+    InvalidLogEnv, LogPolicy, MAX_LOG_ROTATED_FILES,
 };
 
 const ROTATION_ISSUE_FRESH_SECS: i64 = 24 * 60 * 60;
@@ -38,7 +38,7 @@ pub(crate) struct LogHealthSnapshot {
 pub(crate) fn log_health_snapshot() -> Option<LogHealthSnapshot> {
     let policy = log_policy()?;
     let active_bytes = file_size(&policy.path);
-    let total_bytes = active_bytes + retained_log_bytes(&policy.path, policy.max_rotated_files);
+    let total_bytes = active_bytes + retained_log_bytes(&policy.path);
     let (issue, issue_read_error) = match read_rotation_issue(&policy) {
         Ok(issue) => (issue, None),
         Err(error) => (None, Some(error)),
@@ -312,26 +312,43 @@ fn open_private_append(path: &Path) -> std::io::Result<File> {
 }
 
 fn cleanup_suffixes_above(path: &Path, max_rotated_files: usize) -> std::io::Result<()> {
-    let Some(parent) = path.parent() else {
+    if max_rotated_files >= MAX_LOG_ROTATED_FILES {
+        return Ok(());
+    }
+    // A short listing is cheaper than probing every possible rotation in a
+    // small directory. Never walk an entire spill backlog under the log lock.
+    let (Some(parent), Some(base)) = (path.parent(), path.file_name().and_then(|s| s.to_str()))
+    else {
         return Ok(());
     };
-    let Some(base_name) = path.file_name().and_then(|name| name.to_str()) else {
-        return Ok(());
-    };
-    let prefix = format!("{base_name}.");
-    for entry in std::fs::read_dir(parent)? {
-        let entry = entry?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-            continue;
+    let prefix = format!("{base}.");
+    let mut entries = std::fs::read_dir(parent)?;
+    let mut stale: Vec<PathBuf> = Vec::new();
+    for _ in 0..MAX_LOG_ROTATED_FILES {
+        let Some(entry) = entries.next().transpose()? else {
+            return stale.iter().try_for_each(|file| remove_if_exists(file));
         };
-        let Some(suffix) = name.strip_prefix(&prefix) else {
+        let name = entry.file_name();
+        let Some(suffix) = name.to_str().and_then(|s| s.strip_prefix(&prefix)) else {
             continue;
         };
         let Ok(index) = suffix.parse::<usize>() else {
             continue;
         };
-        if index > max_rotated_files {
-            remove_if_exists(&entry.path())?;
+        if index > max_rotated_files
+            && index <= MAX_LOG_ROTATED_FILES
+            && suffix == index.to_string()
+        {
+            stale.push(entry.path());
+        }
+    }
+    // A sparse set can include the highest rotation even when .1 is missing.
+    for index in max_rotated_files + 1..=MAX_LOG_ROTATED_FILES {
+        let rotated = rotated_log_path(path, index);
+        match rotated.symlink_metadata() {
+            Ok(_) => remove_if_exists(&rotated)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
     }
     Ok(())
@@ -345,32 +362,10 @@ fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     }
 }
 
-fn retained_log_bytes(path: &Path, max_rotated_files: usize) -> u64 {
-    let configured_bytes = (1..=max_rotated_files)
+fn retained_log_bytes(path: &Path) -> u64 {
+    // Include stale rotations above today's retention limit until the next write.
+    (1..=MAX_LOG_ROTATED_FILES)
         .map(|index| file_size(&rotated_log_path(path, index)))
-        .sum::<u64>();
-    configured_bytes + suffixes_above_bytes(path, max_rotated_files)
-}
-
-fn suffixes_above_bytes(path: &Path, max_rotated_files: usize) -> u64 {
-    let Some(parent) = path.parent() else {
-        return 0;
-    };
-    let Some(base_name) = path.file_name().and_then(|name| name.to_str()) else {
-        return 0;
-    };
-    let prefix = format!("{base_name}.");
-    let Ok(entries) = std::fs::read_dir(parent) else {
-        return 0;
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter_map(|entry| {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let suffix = name.strip_prefix(&prefix)?;
-            let index = suffix.parse::<usize>().ok()?;
-            (index > max_rotated_files).then(|| file_size(&entry.path()))
-        })
         .sum()
 }
 
