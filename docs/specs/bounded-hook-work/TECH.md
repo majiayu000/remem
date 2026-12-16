@@ -36,6 +36,14 @@ and policy without advancing backfill. Verify that the 10,000-row benchmark
 reaches indexed search through ordinary non-migrating opens. Avoid new
 indexes, global statistics changes, and stale cached context.
 
+Share raw lesson and preference rows within one gated render. Hash the
+existing v3 windows before selection, current-truth checks or poisoning
+filters. A retained strict gate reads only its lesson prefix. On a miss
+reuse a short result, fetching the larger render window only when that
+prefix filled up. Keep independent errors visible and never persist a gate
+version for partial inputs. Compare SQL counts, hashes, outputs and audit
+rows on fresh, repeated and changed inputs.
+
 Read recent memories from one ordered SQLite cursor. Limit it to 16 pages
 of 32 to 256 rows each, classify one page at a time, and stop after the
 first complete page satisfying the target or a short page. Preserve the

@@ -54,7 +54,7 @@ fn render(conn: &Connection, branch: Option<&str>) -> RenderedContext {
     let request = render_request(branch);
     let policy = ContextPolicy::from_limits(ContextLimits::default());
     let inputs = load_context_render_inputs(conn, &request, false, &policy);
-    render_context_output_from_inputs(conn, &request, None, false, policy, inputs, None, true)
+    render_context_output_from_inputs(conn, &request, false, policy, inputs, None, true)
         .expect("render SessionStart context")
 }
 

@@ -406,3 +406,111 @@ fn strict_context_pipeline_suppresses_with_null_fts_search_context() -> anyhow::
     assert_eq!(second_data_version, first_data_version);
     Ok(())
 }
+
+#[test]
+fn gate_shares_raw_sections_without_changing_either_lesson_window() -> anyhow::Result<()> {
+    use crate::context::injection_gate::compute_data_version_hint;
+    use crate::context::policy::{ContextLimits, ContextPolicy};
+    use crate::context::render_inputs::{load_context_render_inputs_with_rows, SectionRows};
+    use crate::context::types::ContextRequest;
+
+    let dir = crate::db::test_support::ScopedTestDataDir::new("gate-raw-sections");
+    let conn = crate::db::test_support::runtime_connection()?;
+    let cwd = dir.path.to_string_lossy().to_string();
+    let invocation = strict_invocation(&cwd, &dir.path.join("transcript.jsonl"), "raw-sections");
+    let request = ContextRequest {
+        cwd,
+        project: invocation.project.clone(),
+        session_id: invocation.session_id.clone(),
+        hook_source: invocation.source.clone(),
+        current_branch: None,
+        host: invocation.host,
+        use_colors: false,
+    };
+    let project = &request.project;
+    let now = chrono::Utc::now().timestamp();
+    for id in 1..=3 {
+        super::insert_memory(
+            &conn,
+            id,
+            project,
+            None,
+            "lesson",
+            &format!("Lesson {id}"),
+            "Verify the build",
+            now,
+        );
+        conn.execute(
+            "INSERT INTO memory_lessons (memory_id,last_reinforced_at_epoch) VALUES (?1,?2)",
+            params![id, now],
+        )?;
+    }
+    super::insert_memory(
+        &conn,
+        4,
+        project,
+        Some("style"),
+        "preference",
+        "Local style",
+        "Use spaces",
+        now,
+    );
+    super::insert_global_memory(
+        &conn,
+        5,
+        "/elsewhere",
+        Some("style"),
+        "preference",
+        "Global style",
+        "Use tabs",
+        now,
+    );
+
+    for (lesson_limit, candidate_fetch_limit) in [(1, 3), (3, 1), (4, 8), (0, 2)] {
+        let policy = ContextPolicy::from_limits(ContextLimits {
+            lesson_limit,
+            candidate_fetch_limit,
+            preference_global_limit: 2,
+            ..Default::default()
+        });
+        let hint = |rows: &SectionRows| {
+            compute_data_version_hint(&conn, &request, &invocation, &policy, rows)
+        };
+        let prefix = SectionRows::load(&conn, &request, &policy, policy.lesson_hint_limit());
+        let mut full = SectionRows::for_render(&conn, &request, &policy);
+        assert_eq!(prefix.lessons.as_ref().unwrap().len(), lesson_limit.min(3));
+        let expected = hint(&prefix)?;
+        assert_eq!(hint(&full)?, expected);
+        if lesson_limit == 1 {
+            // The gate hashes only its prefix, including metadata, before filtering.
+            let lessons = full.lessons.as_mut().unwrap();
+            lessons[1].metadata.confidence = 0.85;
+            assert_eq!(hint(&full)?, expected);
+            full.lessons.as_mut().unwrap()[0].metadata.confidence = 0.91;
+            assert_ne!(hint(&full)?, expected);
+            full = SectionRows::for_render(&conn, &request, &policy);
+        }
+        // A global preference hidden by a project override still invalidates the gate.
+        full.preferences.as_mut().unwrap().1[0].text = "Changed global preference".into();
+        assert_ne!(hint(&full)?, expected);
+        for (rows, global_text) in [(prefix, "Use tabs"), (full, "Changed global preference")] {
+            let inputs =
+                load_context_render_inputs_with_rows(&conn, &request, false, &policy, rows);
+            assert!(
+                inputs.loaded.errors.is_empty(),
+                "{:?}",
+                inputs.loaded.errors
+            );
+            assert_eq!(inputs.loaded.lessons.len(), candidate_fetch_limit.min(3));
+            assert_eq!(inputs.preference_details.rendered_ids, [4]);
+            assert!(inputs
+                .preference_details
+                .selection_drops
+                .iter()
+                .any(|drop| drop.memory.id == 5
+                    && drop.reason == "project_topic_override"
+                    && drop.memory.text == global_text));
+        }
+    }
+    Ok(())
+}

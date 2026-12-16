@@ -16,7 +16,10 @@ use super::injection_gate::{
 use super::invocation::ContextInvocation;
 use super::policy::{ContextPolicy, SectionKind};
 use super::relevance::{build_sessionstart_relevance_plan, candidates_for_loaded, selected_inputs};
-use super::render_inputs::{load_context_render_inputs, ContextRenderInputs};
+use super::render_inputs::{
+    load_context_render_inputs, load_context_render_inputs_with_rows, ContextRenderInputs,
+    SectionRows,
+};
 use super::sections::{
     empty_state_output, render_core_memory_with_limits_and_staleness,
     render_lessons_with_summary_and_staleness, render_memory_index_with_summary_and_staleness,
@@ -156,16 +159,37 @@ pub(super) fn generate_context_output_for_invocation(
             stats.timings.push(precheck_timing);
             (decision, stats, precheck.precheck, Vec::new(), None)
         } else {
-            let prechecked_data_version = precheck.data_version.clone();
-            let rendered = render_context_output_with_policy(
+            let hint_start = Instant::now();
+            let (rows, data_version) = if let Some(rows) = precheck.rows {
+                (rows, precheck.data_version)
+            } else {
+                let rows = SectionRows::for_render(&conn, &request, &policy);
+                let version =
+                    compute_data_version_hint(&conn, &request, &invocation, &policy, &rows)
+                        .inspect_err(|error| {
+                            crate::log::warn(
+                                "context-gate",
+                                &format!("render_data_version_skip error={error}"),
+                            )
+                        })
+                        .ok();
+                (rows, version)
+            };
+            let hint_timing =
+                crate::perf::PhaseTiming::elapsed("section_rows_and_version", hint_start);
+            let inputs =
+                load_context_render_inputs_with_rows(&conn, &request, debug_enabled, &policy, rows);
+            let rendered = render_context_output_from_inputs(
                 &conn,
                 &request,
-                Some(&invocation),
                 debug_enabled,
                 policy,
-                prechecked_data_version,
+                inputs,
+                data_version,
+                super::render_bundle::renderer_enabled()?,
             )?;
             let mut stats = rendered.stats;
+            stats.timings.insert(0, hint_timing);
             stats.timings.insert(0, precheck_timing);
             stats.timings.insert(0, db_open_timing.clone());
             let output = rendered.output;
@@ -219,8 +243,7 @@ pub(super) fn generate_context_output_for_invocation(
             )
         }
     } else {
-        let rendered =
-            render_context_output_with_policy(&conn, &request, None, debug_enabled, policy, None)?;
+        let rendered = render_context_output_with_policy(&conn, &request, debug_enabled, policy)?;
         let mut stats = rendered.stats;
         stats.timings.insert(0, db_open_timing.clone());
         (
@@ -324,26 +347,23 @@ pub(in crate::context) fn render_context_output(
         Ok(conn) => conn,
         Err(rendered) => return Ok(*rendered),
     };
-    render_context_output_with_policy(&conn, request, None, debug, policy, None)
+    render_context_output_with_policy(&conn, request, debug, policy)
 }
 
 fn render_context_output_with_policy(
     conn: &rusqlite::Connection,
     request: &ContextRequest,
-    invocation: Option<&ContextInvocation>,
     debug: bool,
     policy: ContextPolicy,
-    prechecked_data_version: Option<String>,
 ) -> Result<RenderedContext> {
     let inputs = load_context_render_inputs(conn, request, debug, &policy);
     render_context_output_from_inputs(
         conn,
         request,
-        invocation,
         debug,
         policy,
         inputs,
-        prechecked_data_version,
+        None,
         super::render_bundle::renderer_enabled()?,
     )
 }
@@ -351,7 +371,6 @@ fn render_context_output_with_policy(
 pub(in crate::context) fn render_context_output_from_inputs(
     conn: &rusqlite::Connection,
     request: &ContextRequest,
-    invocation: Option<&ContextInvocation>,
     debug: bool,
     policy: ContextPolicy,
     inputs: ContextRenderInputs,
@@ -365,19 +384,7 @@ pub(in crate::context) fn render_context_output_from_inputs(
     let data_version = if has_load_errors {
         None
     } else {
-        prechecked_data_version.or_else(|| {
-            invocation.and_then(|invocation| {
-                compute_data_version_hint(conn, request, invocation, &policy)
-                    .map_err(|error| {
-                        crate::log::warn(
-                            "context-gate",
-                            &format!("render_data_version_skip error={error}"),
-                        );
-                        error
-                    })
-                    .ok()
-            })
-        })
+        prechecked_data_version
     };
     let preference_output = inputs.preference_output;
     let preference_details = inputs.preference_details;

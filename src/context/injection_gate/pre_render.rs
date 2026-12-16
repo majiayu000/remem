@@ -1,4 +1,5 @@
 use super::*;
+use crate::context::render_inputs::SectionRows;
 use rusqlite::OptionalExtension;
 
 pub(in crate::context) fn pre_render_context_gate(
@@ -8,19 +9,13 @@ pub(in crate::context) fn pre_render_context_gate(
     policy: &ContextPolicy,
     debug_enabled: bool,
 ) -> ContextGatePrecheckResult {
-    if !host_is_gated(invocation.host) {
-        return ContextGatePrecheckResult::off();
-    }
-    if resolve_gate_mode(invocation.gate_mode.as_deref()) != ContextGateMode::Strict {
-        return ContextGatePrecheckResult::off();
-    }
-    if invocation.force || source_requires_fresh_emission(invocation.source.as_deref()) {
-        return ContextGatePrecheckResult::off();
-    }
-    if !has_trusted_gate_identity(invocation) {
-        return ContextGatePrecheckResult::off();
-    }
-    if debug_enabled {
+    if !host_is_gated(invocation.host)
+        || resolve_gate_mode(invocation.gate_mode.as_deref()) != ContextGateMode::Strict
+        || invocation.force
+        || source_requires_fresh_emission(invocation.source.as_deref())
+        || !has_trusted_gate_identity(invocation)
+        || debug_enabled
+    {
         return ContextGatePrecheckResult::off();
     }
     let has_data_version = match data_version::context_injections_has_data_version(conn) {
@@ -54,40 +49,39 @@ pub(in crate::context) fn pre_render_context_gate(
         }
     };
 
-    let Some(row) = row else {
+    let Some(row) = row.filter(|r| r.data_version.is_some()) else {
         return ContextGatePrecheckResult::miss(None);
     };
-    if row.data_version.is_none() {
-        return ContextGatePrecheckResult::miss(None);
-    }
-    let current_data_version =
-        match data_version_hint::compute_data_version_hint(conn, request, invocation, policy) {
-            Ok(value) => value,
-            Err(error) => {
-                crate::log::warn(
-                    "context-gate",
-                    &format!("pre_render_skip reason=data_version error={}", error),
-                );
-                return ContextGatePrecheckResult::miss(None);
-            }
-        };
-
-    if row.data_version.as_deref() != Some(current_data_version.as_str()) {
-        return ContextGatePrecheckResult::miss(Some(current_data_version));
-    }
-    suppress_matching_row(conn, invocation, row, Some(current_data_version))
+    let rows = SectionRows::load(conn, request, policy, policy.lesson_hint_limit());
+    let mut result = match compute_data_version_hint(conn, request, invocation, policy, &rows) {
+        Ok(version) if row.data_version.as_deref() == Some(&version) => {
+            suppress_matching_row(conn, invocation, row, version)
+        }
+        Ok(version) => ContextGatePrecheckResult::miss(Some(version)),
+        Err(error) => {
+            crate::log::warn(
+                "context-gate",
+                &format!("pre_render_skip reason=data_version error={error}"),
+            );
+            ContextGatePrecheckResult::miss(None)
+        }
+    };
+    result.rows = Some(rows);
+    result
 }
 
 pub(in crate::context) struct ContextGatePrecheckResult {
     pub(in crate::context) decision: Option<ContextGateDecision>,
     pub(in crate::context) precheck: ContextGatePrecheck,
     pub(in crate::context) data_version: Option<String>,
+    pub(in crate::context) rows: Option<SectionRows>,
 }
 
 impl ContextGatePrecheckResult {
     fn off() -> Self {
         Self {
             decision: None,
+            rows: None,
             precheck: ContextGatePrecheck::Off,
             data_version: None,
         }
@@ -96,6 +90,7 @@ impl ContextGatePrecheckResult {
     fn miss(data_version: Option<String>) -> Self {
         Self {
             decision: None,
+            rows: None,
             precheck: ContextGatePrecheck::Miss,
             data_version,
         }
@@ -104,6 +99,7 @@ impl ContextGatePrecheckResult {
     fn hit(decision: ContextGateDecision, data_version: String) -> Self {
         Self {
             decision: Some(decision),
+            rows: None,
             precheck: ContextGatePrecheck::Hit,
             data_version: Some(data_version),
         }
@@ -114,11 +110,8 @@ fn suppress_matching_row(
     conn: &rusqlite::Connection,
     invocation: &ContextInvocation,
     row: GateRow,
-    data_version: Option<String>,
+    data_version: String,
 ) -> ContextGatePrecheckResult {
-    let Some(data_version) = data_version else {
-        return ContextGatePrecheckResult::miss(None);
-    };
     let key = injection_key(invocation);
     let now = chrono::Utc::now().timestamp();
     if !fallback_cooldown_allows_suppression(invocation, &row, now) {
@@ -247,8 +240,10 @@ mod tests {
     ) -> anyhow::Result<ContextGateDecision> {
         let request = test_request(invocation);
         let policy = test_policy();
-        let data_version =
-            data_version_hint::compute_data_version_hint(conn, &request, invocation, &policy)?;
+        let rows = SectionRows::for_render(conn, &request, &policy);
+        let data_version = data_version_hint::compute_data_version_hint(
+            conn, &request, invocation, &policy, &rows,
+        )?;
         Ok(apply_context_gate_with_data_version(
             conn,
             invocation,

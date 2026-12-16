@@ -18,6 +18,10 @@ current-truth checks, provenance and attribution.
 - Context text, ordering, scope, invalidation, and audit dispositions must
   agree on the same inputs, including positive and empty recall. Only adopt
   a different vector execution path if it preserves retrieval quality.
+- Within one SessionStart, version checks and rendering must agree on
+  the original ordered lessons and preferences, including suppressed
+  candidates. A strict repeat must keep its smaller lesson read. No result
+  may leak into the next invocation.
 - Hook reads leave vector backfill to ordinary connections. Opening a
   current store without migrations must still advance the bounded backfill.
 - Operators can see which older dropped candidates could be summarized and

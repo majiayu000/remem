@@ -56,6 +56,24 @@ pub(super) fn load_context_data_with_policy(
     policy: &ContextPolicy,
     collect_diagnostics: bool,
 ) -> LoadedContext {
+    load_context_data_with_lessons(
+        conn,
+        project,
+        current_branch,
+        policy,
+        collect_diagnostics,
+        None,
+    )
+}
+
+pub(super) fn load_context_data_with_lessons(
+    conn: &Connection,
+    project: &str,
+    current_branch: Option<&str>,
+    policy: &ContextPolicy,
+    collect_diagnostics: bool,
+    lessons: Option<Result<Vec<memory::lesson::LessonMemory>>>,
+) -> LoadedContext {
     load_context_data_with_execution_policy(
         conn,
         project,
@@ -63,6 +81,7 @@ pub(super) fn load_context_data_with_policy(
         policy,
         collect_diagnostics,
         DEFAULT_EXECUTION_POLICY,
+        lessons,
     )
 }
 
@@ -80,6 +99,7 @@ pub(super) fn load_context_data_with_policy_local_only(
         policy,
         collect_diagnostics,
         LOCAL_ONLY_EXECUTION_POLICY,
+        None,
     )
 }
 
@@ -90,6 +110,7 @@ fn load_context_data_with_execution_policy(
     policy: &ContextPolicy,
     collect_diagnostics: bool,
     execution_policy: ContextLoadExecutionPolicy,
+    lessons: Option<Result<Vec<memory::lesson::LessonMemory>>>,
 ) -> LoadedContext {
     let render_reference_epoch = chrono::Utc::now().timestamp();
     let mut errors = Vec::new();
@@ -149,18 +170,21 @@ fn load_context_data_with_execution_policy(
         crate::log::error("context", &message);
         errors.push(ContextLoadError::new("memories", message));
     }
-    let mut lessons = memory::lesson::list_lessons_for_context(
-        conn,
-        project,
-        current_branch,
-        policy.limits.candidate_fetch_limit as i64,
-    )
-    .unwrap_or_else(|e| {
-        let message = format!("failed to load lessons for {project}: {e}");
-        crate::log::error("context", &message);
-        errors.push(ContextLoadError::new("lessons", message));
-        Vec::new()
-    });
+    let mut lessons = lessons
+        .unwrap_or_else(|| {
+            memory::lesson::list_lessons_for_context(
+                conn,
+                project,
+                current_branch,
+                policy.limits.candidate_fetch_limit as i64,
+            )
+        })
+        .unwrap_or_else(|e| {
+            let message = format!("failed to load lessons for {project}: {e}");
+            crate::log::error("context", &message);
+            errors.push(ContextLoadError::new("lessons", message));
+            Vec::new()
+        });
     let mut lesson_memories = lessons
         .iter()
         .map(|lesson| lesson.memory.clone())

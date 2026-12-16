@@ -6,7 +6,7 @@ use crate::memory::Memory;
 
 use super::{
     consolidation::{classify_preference_texts, PreferenceConsolidationKind},
-    query_global_preferences, query_project_preferences,
+    query_preference_rows,
 };
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -143,9 +143,20 @@ pub(crate) fn render_preferences_with_context_details(
     global_limit: usize,
     char_limit: usize,
 ) -> Result<PreferenceRenderDetails> {
-    let project_prefs = query_project_preferences(conn, project, project_limit)?;
-    let global_prefs = query_global_preferences(conn, global_limit)?;
+    let (project_prefs, global_prefs) =
+        query_preference_rows(conn, project, project_limit, global_limit)?;
 
+    render_preference_rows(output, conn, cwd, project_prefs, global_prefs, char_limit)
+}
+
+pub(crate) fn render_preference_rows(
+    output: &mut String,
+    conn: &Connection,
+    cwd: &str,
+    project_prefs: Vec<Memory>,
+    global_prefs: Vec<Memory>,
+    char_limit: usize,
+) -> Result<PreferenceRenderDetails> {
     let mut all_prefs: Vec<(Memory, PreferenceSource)> = project_prefs
         .into_iter()
         .map(|memory| (memory, PreferenceSource::Project))

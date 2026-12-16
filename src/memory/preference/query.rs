@@ -3,6 +3,18 @@ use rusqlite::{params, Connection};
 
 use crate::memory::{self, Memory};
 
+pub(crate) fn query_preference_rows(
+    conn: &Connection,
+    project: &str,
+    project_limit: usize,
+    global_limit: usize,
+) -> Result<(Vec<Memory>, Vec<Memory>)> {
+    Ok((
+        query_project_preferences(conn, project, project_limit)?,
+        query_global_preferences(conn, global_limit)?,
+    ))
+}
+
 pub fn query_project_preferences(
     conn: &Connection,
     project: &str,

@@ -252,6 +252,10 @@ impl ContextPolicy {
             .unwrap_or(fallback)
     }
 
+    pub(super) fn lesson_hint_limit(&self) -> usize {
+        self.section_item_limit(SectionKind::Lessons, self.limits.lesson_limit)
+    }
+
     pub(super) fn section_char_limit(&self, kind: SectionKind, fallback: usize) -> usize {
         self.section(kind)
             .map(|section| section.char_limit)
