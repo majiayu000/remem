@@ -23,6 +23,15 @@ current-truth checks, provenance and attribution.
 - Operators can see which older dropped candidates could be summarized and
   how the extraction backlog is distributed. Keep historical data intact
   pending an explicit retention decision.
+- A long run of ineligible recent memories must not require a new sort for
+  each page. Keep the entire final page, including evidence for rejected
+  candidates, and report scan exhaustion.
+- Checking a memory with many cited files must preserve each file's own
+  evidence time, project, session and branch. A later overlapping change
+  must still trigger verification before trust.
+- Reduce redundant storage for new audits while retaining every candidate,
+  decision, reason and bundle link. Session spend must find the latest policy
+  across all recorded hosts without scanning unrelated sessions.
 
 Measure full hook wall time and compare tail latency on identical isolated
 stores. Reject changes that lose evidence or turn latency goals into silent

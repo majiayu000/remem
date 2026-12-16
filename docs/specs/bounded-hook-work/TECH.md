@@ -36,6 +36,30 @@ and policy without advancing backfill. Verify that the 10,000-row benchmark
 reaches indexed search through ordinary non-migrating opens. Avoid new
 indexes, global statistics changes, and stale cached context.
 
+Read recent memories from one ordered SQLite cursor. Limit it to 16 pages
+of 32 to 256 rows each, classify one page at a time, and stop after the
+first complete page satisfying the target or a short page. Preserve the
+error on a full last page without enough admitted rows. Do not apply this
+whole-page rule to the separate shortest-prefix hybrid ranking.
+
+Optimize the bundled SQLite and SQLCipher engine for speed in release
+builds. Keep size optimization for the rest of the binary. Compare full
+hook latency and image sizes with identical sources, queries and encryption
+settings. Keep the same FTS terms, BM25 weights and rank tie-breaks.
+
+For each memory, read source commits once per linked session in descending
+timestamp and ID order. Use the latest file evidence time as the SQL bound
+and enforce each individual bound when matching paths. Keep the newest
+matching source per file across sessions. Preserve branch rules, directory
+overlap, JSON error reporting and later-change checks on anchored files.
+
+Use the existing random 128-bit nonce alone as the opaque injection run ID.
+The injection key, decision, timestamp and context hash keep their own
+columns. Join by the stored ID without parsing it or rewriting older rows.
+For session spend, seek successive distinct host keys in the existing
+host/session index, then look up the requested session for those hosts.
+Preserve the global timestamp and row ID tie-break, including older hosts.
+
 Inspect retention eligibility using existing audit references. Report queue
 age by task kind. Do not automatically delete history, change database
 encryption, or start extra provider work. Compare release binaries with

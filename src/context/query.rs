@@ -494,26 +494,16 @@ fn load_project_memories(
                 .limits
                 .candidate_fetch_limit
                 .saturating_mul(20)
-                .max(30) as i64
+                .max(30)
         } else {
-            policy.limits.candidate_fetch_limit as i64
+            policy.limits.candidate_fetch_limit
         };
-        let recent = super::g2_backfill::fetch_until_admitted(
+        let recent = super::recent_memory::query_owner_included_memory_rows(
             conn,
-            recent_limit as usize,
+            project,
+            current_branch,
+            excluded_types,
             recent_limit,
-            |offset, limit| {
-                super::recent_memory::query_owner_included_memory_rows(
-                    conn,
-                    project,
-                    None,
-                    current_branch,
-                    excluded_types,
-                    offset,
-                    limit,
-                )
-            },
-            |row| row.memory.id,
             visibility_epoch,
         )
         .unwrap_or_else(|e| {
