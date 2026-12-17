@@ -7,6 +7,16 @@ Context rendering, storage and embedding deadlines read this policy without
 depending on the hook adapter. An ordinary CLI, worker or checkpoint child
 starts with it unset.
 
+Use a connection-local busy handler for hook writes. SQLite's default
+retry delay grows to 100 ms and can repeatedly miss short gaps between
+worker transactions. Request up to 2 ms of sleep per retry and measure
+elapsed time with a monotonic clock. Reset the five-second budget when SQLite
+starts a new wait. A timeout returns the ordinary busy error. Leave
+read-only connections, the worker and maintenance commands on the
+standard SQLite timeout. Compare repeated short transactions, a held
+writer and an uncontended run. Verify capture, duplicate suppression,
+audit ordering and progress of both writers.
+
 Use SQLite's connection-scoped NO_CKPT_ON_CLOSE on gated SessionStart and
 live hook connections. Keep encrypted WAL commits and synchronous mode.
 Ordinary connections retain normal close behavior and automatic checkpoints.

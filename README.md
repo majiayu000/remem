@@ -129,6 +129,10 @@ database encryption policy. They contain no memory text or rendered context.
 Every result still comes from the current database. The first visit to a
 project may take longer while remem learns which pages it uses.
 
+When a worker is writing, hooks retry the lock frequently to catch short
+gaps between transactions. A lock conflict can still delay a hook by up to
+five seconds before SQLite reports the busy error.
+
 Committed hook writes can remain in `remem.db-wal` after the last hook exits.
 On macOS a background helper waits for a pause in writes or 65,536 pending
 frames before attempting a passive checkpoint. Long-running readers can

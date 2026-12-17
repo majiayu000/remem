@@ -22,6 +22,10 @@ current-truth checks, provenance and attribution.
   growth stops or the outstanding work reaches a bounded high-water mark.
   An idle or failed helper must not leave automatic maintenance disabled
   for subsequent hooks. A reused, mostly empty WAL must count as such.
+- A hook writing between short worker transactions must have a chance to
+  acquire the lock during brief gaps. Keep the existing five-second busy
+  budget per lock conflict and report a real timeout. Never skip a capture,
+  inject a stale decision or drop audit rows to shorten a wait.
 - A repeat visit to a project may advise the OS to prefetch encrypted
   ranges. Start retrieval without waiting for advisory reads to finish.
   Run normal SQL, ranking, poisoning checks, expiration checks and

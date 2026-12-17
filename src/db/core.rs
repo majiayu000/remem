@@ -182,14 +182,14 @@ pub(crate) fn open_configured_connection(
     key: Option<&super::crypto::CipherKey>,
 ) -> Result<Connection> {
     let pragmas = ConnectionPragmas::from_env()?;
-    let conn = Connection::open(path)
+    let mut conn = Connection::open(path)
         .with_context(|| format!("Failed to open database: {}", path.display()))?;
     #[cfg(test)]
     record_configured_connection_open();
 
     super::crypto::configure_cipher(&conn, key)?;
 
-    pragmas.apply(&conn, ConnectionMode::ReadWrite)?;
+    pragmas.apply(&mut conn, ConnectionMode::ReadWrite)?;
     Ok(conn)
 }
 
@@ -198,20 +198,19 @@ pub(crate) fn open_configured_existing_read_write_connection(
     key: Option<&super::crypto::CipherKey>,
 ) -> Result<Connection> {
     let pragmas = ConnectionPragmas::from_env()?;
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE).with_context(
-        || {
+    let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        .with_context(|| {
             format!(
                 "Failed to open existing database read-write: {}",
                 path.display()
             )
-        },
-    )?;
+        })?;
     #[cfg(test)]
     record_configured_connection_open();
 
     super::crypto::configure_cipher(&conn, key)?;
 
-    pragmas.apply(&conn, ConnectionMode::ReadWrite)?;
+    pragmas.apply(&mut conn, ConnectionMode::ReadWrite)?;
     Ok(conn)
 }
 
@@ -220,13 +219,13 @@ pub(crate) fn open_configured_read_only_connection(
     key: Option<&super::crypto::CipherKey>,
 ) -> Result<Connection> {
     let pragmas = ConnectionPragmas::from_env()?;
-    let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+    let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("Failed to open database read-only: {}", path.display()))?;
     #[cfg(test)]
     record_configured_connection_open();
 
     super::crypto::configure_cipher(&conn, key)?;
-    pragmas.apply(&conn, ConnectionMode::ReadOnly)?;
+    pragmas.apply(&mut conn, ConnectionMode::ReadOnly)?;
     Ok(conn)
 }
 
