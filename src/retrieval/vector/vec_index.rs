@@ -68,7 +68,7 @@ fn create_vec_table(conn: &Connection, profile: EmbeddingProfile<'_>) -> Result<
 /// Advance one bounded batch per source profile. Legacy mirrors never enter
 /// v2 readiness; retiring them changes no authoritative embedding rows.
 pub(crate) fn ensure_vec_index(conn: &Connection) -> Result<()> {
-    if !vec_extension_loaded(conn) {
+    if !vec_extension_loaded(conn) || super::super::embedding::provider_configured_off() {
         return Ok(());
     }
     ensure_state_table(conn)?;

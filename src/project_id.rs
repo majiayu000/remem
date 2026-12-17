@@ -74,6 +74,10 @@ fn git_environment_requires_resolver_with(mut is_set: impl FnMut(&str) -> bool) 
 }
 
 fn default_git_config_requires_resolver() -> bool {
+    git_config_paths_require_resolver(&default_git_config_paths())
+}
+
+pub(crate) fn default_git_config_paths() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
@@ -84,13 +88,12 @@ fn default_git_config_requires_resolver() -> bool {
     } else {
         Vec::new()
     };
-    let paths = default_git_config_paths_with(
+    default_git_config_paths_with(
         home.as_deref(),
         xdg.as_deref(),
         program_data.as_deref(),
         system_paths,
-    );
-    git_config_paths_require_resolver(&paths)
+    )
 }
 
 fn default_git_config_paths_with(
@@ -173,11 +176,7 @@ fn filesystem_device_id(path: &std::path::Path) -> std::io::Result<u64> {
     std::fs::metadata(path).map(|_| 0)
 }
 
-fn is_plain_git_directory_marker(marker: &std::path::Path) -> bool {
-    git_dir_has_plain_layout(marker) && !git_dir_config_requires_resolver(marker)
-}
-
-fn git_dir_has_plain_layout(git_dir: &std::path::Path) -> bool {
+fn is_plain_git_directory_marker(git_dir: &std::path::Path) -> bool {
     if !git_head_is_valid(git_dir) {
         return false;
     }
@@ -199,7 +198,14 @@ fn git_dir_has_plain_layout(git_dir: &std::path::Path) -> bool {
     } else {
         git_dir.to_path_buf()
     };
-    common_dir.is_dir() && common_dir.join("objects").is_dir() && common_dir.join("refs").is_dir()
+    // extensions.worktreeConfig can add repository-specific settings.
+    common_dir.join("objects").is_dir()
+        && common_dir.join("refs").is_dir()
+        && !git_config_paths_require_resolver(&[
+            common_dir.join("config"),
+            git_dir.join("config.worktree"),
+        ])
+        && (common_dir == git_dir || !git_config_paths_require_resolver(&[git_dir.join("config")]))
 }
 
 fn git_head_is_valid(git_dir: &std::path::Path) -> bool {
@@ -217,7 +223,7 @@ fn git_head_is_valid(git_dir: &std::path::Path) -> bool {
     matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn git_ref_name_is_valid(reference: &str) -> bool {
+pub(crate) fn git_ref_name_is_valid(reference: &str) -> bool {
     if !reference.starts_with("refs/")
         || reference.contains("..")
         || reference.contains("//")
@@ -233,37 +239,6 @@ fn git_ref_name_is_valid(reference: &str) -> bool {
             && component.chars().all(|ch| {
                 !ch.is_control() && !matches!(ch, ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\')
             })
-    })
-}
-
-fn git_dir_config_requires_resolver(git_dir: &std::path::Path) -> bool {
-    let mut config_dirs = vec![git_dir.to_path_buf()];
-    let commondir = git_dir.join("commondir");
-    if commondir.exists() {
-        let Ok(common) = std::fs::read_to_string(&commondir) else {
-            return true;
-        };
-        let common = common.trim();
-        if common.is_empty() {
-            return true;
-        }
-        let common = std::path::Path::new(common);
-        let common = if common.is_absolute() {
-            common.to_path_buf()
-        } else {
-            git_dir.join(common)
-        };
-        if !common.is_dir() {
-            return true;
-        }
-        config_dirs.push(common);
-    }
-    config_dirs.into_iter().any(|dir| {
-        let config = dir.join("config");
-        match std::fs::read_to_string(config) {
-            Ok(contents) => git_config_requires_resolver(&contents),
-            Err(error) => error.kind() != std::io::ErrorKind::NotFound,
-        }
     })
 }
 
@@ -305,11 +280,25 @@ fn git_config_requires_resolver(contents: &str) -> bool {
         {
             return true;
         }
-        if section.eq_ignore_ascii_case("extensions") {
+        if section.eq_ignore_ascii_case("extensions")
+            && !(key.eq_ignore_ascii_case("worktreeconfig")
+                && matches!(
+                    value.to_ascii_lowercase().as_str(),
+                    "true" | "1" | "yes" | "on"
+                ))
+        {
             return true;
         }
     }
     false
+}
+
+#[cfg(unix)]
+pub(crate) fn plain_context_worktree(cwd: &str, project: &str) -> bool {
+    !git_environment_requires_resolver()
+        && !default_git_config_requires_resolver()
+        && matches!(git_worktree_root_from_markers(&canonical_project_path(cwd)),
+            GitMarkerDiscovery::Worktree(root) if root == std::path::Path::new(project))
 }
 
 pub fn project_from_cwd(cwd: &str) -> String {

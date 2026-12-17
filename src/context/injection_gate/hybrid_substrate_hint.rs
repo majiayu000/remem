@@ -11,7 +11,11 @@ pub(super) fn compute_hybrid_substrate_fingerprint(
     let mut version = SubstrateVersionBuilder::new();
     push_fts_signal(conn, project, &mut version)?;
     push_entity_signal(conn, project, &mut version)?;
-    push_embedding_signal(conn, project, &mut version)?;
+    if crate::retrieval::embedding::provider_configured_off() {
+        version.push("memory_embeddings_table", "disabled");
+    } else {
+        push_embedding_signal(conn, project, &mut version)?;
+    }
     Ok(version.finish())
 }
 
@@ -284,6 +288,24 @@ mod tests {
             [],
         )?;
         Ok(conn)
+    }
+
+    #[test]
+    fn disabled_vectors_do_not_read_embedding_rows() -> Result<()> {
+        let dir = crate::db::test_support::ScopedTestDataDir::new("gate-off");
+        std::fs::create_dir_all(&dir.path)?;
+        let config = dir.path.join("config.toml");
+        std::fs::write(&config, "[embeddings]\nprovider = 'off'\n")?;
+        let conn = setup_conn(None)?;
+        let previous = compute_hybrid_substrate_fingerprint(&conn, "/repo")?;
+        conn.execute("CREATE TABLE memory_embeddings(unreadable TEXT)", [])?;
+        assert_eq!(
+            compute_hybrid_substrate_fingerprint(&conn, "/repo")?,
+            previous
+        );
+        std::fs::write(config, "[embeddings]\nprovider = 'feature-hash'\n")?;
+        assert!(compute_hybrid_substrate_fingerprint(&conn, "/repo").is_err());
+        Ok(())
     }
 
     #[test]

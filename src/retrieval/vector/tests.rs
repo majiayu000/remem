@@ -256,6 +256,15 @@ fn assert_vector_write_and_backfill_error(conn: &Connection, expected: &[&str]) 
 #[test]
 fn off_provider_skips_vector_writes_backfill_and_search() -> Result<()> {
     let conn = setup_vector_conn_with_provider("off")?;
+    load_vec_extension(&conn)?;
+    assert!(vec_extension_loaded(&conn));
+    ensure_vec_index(&conn)?;
+    let index_created: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='memory_embedding_vec_state_v2')",
+        [],
+        |row| row.get(0),
+    )?;
+    assert!(!index_created);
     insert_test_memory(&conn, 1)?;
     ensure_vec_table(&conn)?;
 

@@ -25,7 +25,6 @@ pub(in crate::context) fn compute_data_version_hint(
     version.push("project", &request.project);
     version.push("cwd", &request.cwd);
     version.push("branch", request.current_branch.as_deref().unwrap_or(""));
-    version.push("session", request.session_id.as_deref().unwrap_or(""));
     version.push("source", request.hook_source.as_deref().unwrap_or(""));
     version.push("host", request.host.as_env_value());
     version.push("colors", if request.use_colors { "1" } else { "0" });
@@ -44,6 +43,12 @@ pub(in crate::context) fn compute_data_version_hint(
 
     let now = chrono::Utc::now().timestamp();
     version.push("day_bucket", &(now / 86_400).to_string());
+    #[cfg(unix)]
+    let prefix = version.hasher.clone().finalize().into();
+    #[cfg(unix)]
+    if let Some(hasher) = super::super::warm::version(prefix) {
+        return Ok(DataVersionHintBuilder { hasher }.finish(request));
+    }
     version.push(
         "hybrid_substrate",
         &super::hybrid_substrate_hint::compute_hybrid_substrate_fingerprint(
@@ -60,10 +65,12 @@ pub(in crate::context) fn compute_data_version_hint(
     push_session_signal(conn, &request.project, &mut version)?;
     push_workstream_signal(conn, &request.project, policy, &mut version)?;
 
-    Ok(version.finish())
+    #[cfg(unix)]
+    super::super::warm::remember_version(prefix, &version.hasher);
+    Ok(version.finish(request))
 }
 
-fn claude_md_fingerprint(cwd: &str) -> Result<String> {
+pub(in crate::context) fn claude_md_fingerprint(cwd: &str) -> Result<String> {
     let path = Path::new(cwd).join("CLAUDE.md");
     match std::fs::read(&path) {
         Ok(bytes) => Ok(super::sha256_hex_bytes(&bytes)),
@@ -451,8 +458,8 @@ fn push_session_signal(
                 OR COALESCE(next_steps, '') != ''
                 OR COALESCE(preferences, '') != '')
            AND ((owner_scope = 'repo' AND owner_key = ?1)
-                OR (owner_scope = 'repo' AND target_project = ?1)
-                OR (owner_scope IS NULL AND project = ?1))
+                OR (+owner_scope = 'repo' AND target_project = ?1)
+                OR (+owner_scope IS NULL AND project = ?1))
          ORDER BY created_at_epoch DESC
          LIMIT ?2",
     )?;
@@ -592,7 +599,7 @@ fn memory_window_sql(
                 m.owner_scope, m.owner_key, m.context_class, m.expires_at_epoch,
                 m.valid_from_epoch, m.valid_to_epoch, m.state_key_id, m.search_context
          FROM memories m
-         WHERE m.status = 'active'
+         WHERE +m.status = 'active'
            AND (m.expires_at_epoch IS NULL OR m.expires_at_epoch > ?2)
            AND (m.state_key_id IS NULL OR NOT EXISTS (
                 SELECT 1 FROM memory_state_keys sk
@@ -602,8 +609,8 @@ fn memory_window_sql(
            ))
            AND (?3 IS NULL OR m.branch = ?3 OR m.branch IS NULL)
            AND ((m.owner_scope = 'repo' AND m.owner_key = ?1)
-                OR (m.owner_scope = 'repo' AND m.target_project = ?1)
-                OR (m.owner_scope IS NULL AND m.project = ?1
+                OR (+m.owner_scope = 'repo' AND m.target_project = ?1)
+                OR (+m.owner_scope IS NULL AND m.project = ?1
                     AND COALESCE(m.scope, 'project') != 'global'))
            {type_filter}
            {}
@@ -722,7 +729,9 @@ impl DataVersionHintBuilder {
         self.push("row_end", label);
     }
 
-    fn finish(self) -> String {
+    fn finish(mut self, request: &ContextRequest) -> String {
+        // The database signals are shared, the final fingerprint is per session.
+        self.push("session", request.session_id.as_deref().unwrap_or(""));
         format!("{DATA_VERSION_HINT_SCHEMA}:{:x}", self.hasher.finalize())
     }
 }

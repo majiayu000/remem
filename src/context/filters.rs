@@ -42,8 +42,8 @@ impl OwnerValueClauses {
     fn included(&self) -> String {
         format!(
             "((owner_scope = 'repo' AND {}) \
-              OR (owner_scope = 'repo' AND {}) \
-              OR (owner_scope IS NULL AND {} \
+              OR (+owner_scope = 'repo' AND {}) \
+              OR (+owner_scope IS NULL AND {} \
                   AND COALESCE(scope, 'project') != 'global'))",
             self.owner, self.target, self.legacy
         )

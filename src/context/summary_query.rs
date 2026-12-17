@@ -268,8 +268,8 @@ fn query_summary_batch(
                 OR COALESCE(ss.next_steps, '') != '' \
                 OR COALESCE(ss.preferences, '') != '') \
            AND ((ss.owner_scope = 'repo' AND {owner_clause}) \
-                OR (ss.owner_scope = 'repo' AND {target_clause}) \
-                OR (ss.owner_scope IS NULL AND {legacy_clause})) \
+                OR (+ss.owner_scope = 'repo' AND {target_clause}) \
+                OR (+ss.owner_scope IS NULL AND {legacy_clause})) \
          ORDER BY ss.created_at_epoch DESC, display_request ASC, ss.completed ASC \
          LIMIT ?{limit_idx}",
     );

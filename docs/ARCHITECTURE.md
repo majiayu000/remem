@@ -521,6 +521,16 @@ New session starts
        └─ Recent session summaries (request/completed)
 ```
 
+For vector-disabled Claude and Codex hooks on Unix, the caller resolves the
+invocation and can hand it to a short-lived helper in the private data
+directory. The helper retains one SQLCipher connection. Each request checks
+external commits, scope, branch, local instructions and expiration. Loaded
+render inputs can be reused within their reference second. FTS results and the
+shared portion of the version fingerprint remain valid until their inputs
+change. Suppression and emission still write through the normal gate and audit
+code. A configuration, key, store or executable change retires the helper.
+See the [SessionStart latency contract](specs/sessionstart-latency/TECH.md).
+
 Bundle-backed emissions persist the sealed, payload-free `ContextAudit` and
 its SHA-256 in the same transaction as `context_injection_items`. Both share
 `injection_run_id`; verified readers recompute canonical JSON and compare all

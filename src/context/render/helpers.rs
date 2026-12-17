@@ -34,7 +34,7 @@ pub(in crate::context) fn context_source_note(source: Option<&str>) -> Option<&'
     }
 }
 
-pub(super) fn context_debug_enabled() -> bool {
+pub(in crate::context) fn context_debug_enabled() -> bool {
     std::env::var("REMEM_CONTEXT_DEBUG")
         .map(|value| matches!(value.as_str(), "1" | "true" | "TRUE" | "yes" | "YES"))
         .unwrap_or(false)

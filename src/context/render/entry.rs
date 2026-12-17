@@ -1,11 +1,19 @@
 use anyhow::Result;
 
-use super::generate_context_output_for_invocation;
+use super::generate_with_connection;
 use crate::context::hook_warning::append_hook_integrity_warning;
 use crate::context::invocation::{
     direct_context_invocation, resolve_context_invocation, resolve_cursor_context_invocation,
     ContextCliOptions, ContextInvocation,
 };
+
+pub(super) fn generate_context_output_for_invocation(
+    invocation: ContextInvocation,
+    use_gate: bool,
+) -> Result<String> {
+    let branch = crate::db::detect_git_branch(&invocation.cwd);
+    generate_with_connection(invocation, use_gate, branch, None)
+}
 
 pub fn generate_context(
     cwd: &str,
@@ -27,15 +35,29 @@ pub fn generate_context_from_cli(
     force: bool,
     gate_mode: Option<String>,
 ) -> Result<()> {
-    let (invocation, stdin_warning) = resolve_context_invocation(ContextCliOptions {
-        cwd,
-        session_id,
-        host,
-        use_colors,
-        debug,
-        force,
-        gate_mode,
-    })?;
+    generate_cli_context(
+        ContextCliOptions {
+            cwd,
+            session_id,
+            host,
+            use_colors,
+            debug,
+            force,
+            gate_mode,
+        },
+        false,
+    )
+}
+
+pub(crate) fn generate_cli_context(options: ContextCliOptions, from_hook: bool) -> Result<()> {
+    let (invocation, stdin_warning) = resolve_context_invocation(options)?;
+    if from_hook && stdin_warning.is_none() {
+        #[cfg(unix)]
+        if let Some(stdout) = crate::context::warm::dispatch(&invocation)? {
+            print!("{stdout}");
+            return Ok(());
+        }
+    }
     let mut stdout = generate_context_output_for_invocation(invocation, true)?;
     append_hook_integrity_warning(&mut stdout, stdin_warning.as_deref());
     print!("{stdout}");

@@ -159,6 +159,89 @@ fn fresh_install_debug_keeps_migration_info_on_stderr() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[cfg(unix)]
+#[test]
+fn session_start_helper_serializes_hooks_and_retires_on_config_change() -> anyhow::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt};
+    use std::process::Stdio;
+
+    // Darwin's per-user temporary directory can exceed sockaddr_un.sun_path.
+    let root = std::path::Path::new("/tmp").join(install_status_temp_root().file_name().unwrap());
+    std::fs::DirBuilder::new().mode(0o700).create(&root)?;
+    let command = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_remem"));
+        cmd.env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", &root)
+            .env("REMEM_DATA_DIR", &root)
+            .env("REMEM_CONTEXT_GATE", "strict");
+        cmd
+    };
+    let init = command().arg("encrypt").output()?;
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    let config = root.join("config.toml");
+    let settings = "[embeddings]\nprovider = 'off'\n";
+    std::fs::write(&config, settings)?;
+    let socket = root.join(".context.sock");
+    let hook = |id: &str| -> anyhow::Result<_> {
+        let mut child = command()
+            .args(["context", "--host", "codex-cli"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let event = serde_json::json!({"session_id": id, "cwd": env!("CARGO_MANIFEST_DIR"), "target":{"type":"SessionStart","source":"Startup"}});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(event.to_string().as_bytes())?;
+        Ok(child)
+    };
+    let wait = |child: std::process::Child| -> anyhow::Result<Vec<u8>> {
+        let out = child.wait_with_output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok(out.stdout)
+    };
+    // A path collision must leave the existing file alone and render inline.
+    std::fs::write(&socket, "keep")?;
+    let expected = wait(hook("inline")?)?;
+    assert!(!expected.is_empty());
+    assert_eq!(std::fs::read_to_string(&socket)?, "keep");
+    std::fs::remove_file(&socket)?;
+
+    let hooks = [hook("first")?, hook("first")?, hook("first")?];
+    let replies = hooks
+        .into_iter()
+        .map(wait)
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    assert_eq!(
+        replies.iter().filter(|r| !r.is_empty()).collect::<Vec<_>>(),
+        vec![&expected]
+    );
+    let meta = socket.symlink_metadata()?;
+    assert!(meta.file_type().is_socket());
+    assert_eq!(wait(hook("second")?)?, expected);
+    assert_eq!(meta.ino(), socket.symlink_metadata()?.ino());
+
+    let replacement = root.join("replacement.toml");
+    std::fs::write(&replacement, format!("{settings}\n# changed\n"))?;
+    std::fs::rename(replacement, config)?;
+    assert_eq!(wait(hook("third")?)?, expected);
+    assert!(!socket.exists());
+    std::fs::remove_dir_all(root)?;
+    Ok(())
+}
+
 fn isolated_codex_command(root: &std::path::Path, codex_home: &std::ffi::OsStr) -> Command {
     let remem_bin = env!("CARGO_BIN_EXE_remem");
     let mut command = Command::new(remem_bin);
