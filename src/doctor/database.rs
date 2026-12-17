@@ -489,9 +489,30 @@ pub(super) fn check_promotion_funnel(conn: Option<&Connection>) -> Check {
                 "{detail}; candidates are all pending review, so promotion is review-gated: {action_hint}"
             ),
         )
+    } else if promotion_has_stalled(&stats) {
+        let blocker = crate::doctor::promotion_funnel::top_block_reason_detail(conn);
+        let action_hint = pending_review_action_hint(conn);
+        Check::new(
+            "Promotion funnel",
+            Status::Warn,
+            format!(
+                "{detail}; promotion has stalled: under {STALLED_PROMOTION_PERCENT}% of candidates reached memory{blocker}: {action_hint}"
+            ),
+        )
     } else {
         Check::new("Promotion funnel", Status::Ok, detail)
     }
+}
+
+/// A few manual approvals must not hide a pipeline that promotes nothing on its
+/// own, so judge the share of candidates rather than an exact zero.
+const STALLED_PROMOTION_MIN_CANDIDATES: i64 = 100;
+const STALLED_PROMOTION_PERCENT: i64 = 1;
+
+fn promotion_has_stalled(stats: &db::SystemStats) -> bool {
+    stats.total_memory_candidates >= STALLED_PROMOTION_MIN_CANDIDATES
+        && stats.promoted_memory_candidates * 100
+            < stats.total_memory_candidates * STALLED_PROMOTION_PERCENT
 }
 
 fn pending_review_action_hint(conn: &Connection) -> String {

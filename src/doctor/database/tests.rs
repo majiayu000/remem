@@ -301,6 +301,63 @@ fn promotion_funnel_warns_when_all_candidates_stay_pending_review() -> anyhow::R
 }
 
 #[test]
+fn promotion_funnel_warns_when_a_few_approvals_hide_a_stalled_pipeline() -> anyhow::Result<()> {
+    let conn = setup_conn()?;
+    record_capture(&conn)?;
+    crate::db::insert_observation(
+        &conn,
+        "sess-doctor",
+        "/tmp/remem-doctor",
+        "feature",
+        Some("observed feature"),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        1,
+    )?;
+    let insert = |topic: String, status: &str, reason: Option<&str>| {
+        conn.execute(
+            "INSERT INTO memory_candidates
+             (scope, memory_type, topic_key, text, evidence_event_ids, confidence,
+              risk_class, review_status, auto_promote_block_reason,
+              created_at_epoch, updated_at_epoch)
+             VALUES ('project', 'decision', ?1, 'candidate text', '[1]', 0.9,
+                     'low', ?2, ?3, 1, 1)",
+            params![topic, status, reason],
+        )
+    };
+    insert("approved-0".to_string(), "approved", None)?;
+    for index in 0..199 {
+        insert(
+            format!("pending-{index}"),
+            "pending_review",
+            Some("source_trust_below_floor"),
+        )?;
+    }
+
+    let check = check_promotion_funnel(Some(&conn));
+
+    assert!(matches!(check.status, Status::Warn), "{}", check.detail);
+    assert!(
+        check.detail.contains("promotion has stalled"),
+        "{}",
+        check.detail
+    );
+    assert!(
+        check
+            .detail
+            .contains("top block reason: source_trust_below_floor x199"),
+        "{}",
+        check.detail
+    );
+    Ok(())
+}
+
+#[test]
 fn memory_poisoning_defense_is_ok_without_quarantine_or_drops() -> anyhow::Result<()> {
     let conn = setup_conn()?;
 
