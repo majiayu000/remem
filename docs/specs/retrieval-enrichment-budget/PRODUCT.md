@@ -32,6 +32,10 @@ billing unit used by those models and must not be presented as USD truth.
   invocation. Four tasks awaiting evidence review must leave capacity for
   the next runnable task. Longer runs of waits leave capacity for other
   extraction stages and durable jobs. Reviews stay open until resolved.
+- Graph evidence checks should scale with the selected project. Adding
+  unrelated active memories and pending reviews must leave the selected
+  source rows, their order and review decisions unchanged. A dependency
+  wait must not open another database or run embedding maintenance.
 - Ready extraction and durable-job lanes, and stage/host/project groups within
   them, receive service according to persisted fair claim order. Continuous
   capture cannot monopolize every once-worker admission (Refs #1105).

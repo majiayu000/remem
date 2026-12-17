@@ -117,6 +117,23 @@ fn queue_graph(
 }
 
 #[tokio::test]
+async fn graph_wait_uses_the_claim_connection_without_another_database_open() -> anyhow::Result<()>
+{
+    let _dir = ScopedTestDataDir::new_offline("graph-wait-opens");
+    let mut conn = db::open_db()?;
+    queue_graph(&conn, "/tmp/waits", "waiting", true)?;
+    db::test_support::reset_runtime_connection_open_count();
+    let outcome = crate::extraction_worker::run_next(&mut conn, "worker", 60, 30, true).await?;
+    assert_eq!(
+        outcome,
+        crate::extraction_worker::ExtractionStep::DependencyWait
+    );
+    assert!(conn.is_autocommit());
+    assert_eq!(db::test_support::runtime_connection_open_count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
 async fn four_graph_waits_leave_capacity_and_resume_after_review() -> anyhow::Result<()> {
     let dir = ScopedTestDataDir::new_offline("once-graph-recheck");
     let conn = db::open_db()?;

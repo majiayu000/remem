@@ -76,6 +76,19 @@ neither lane has any eligible tasks. Charge errors,
 timeouts, deferrals and successful completions conservatively as work items.
 Do not infer model usage from error text or a previous attempt.
 
+For graph source reads, get candidate rowids from the existing owner,
+target and project indexes. Apply the full graph ownership and current
+memory predicates to those rows. Resolve pending reviews by project ID
+before reading evidence. Keep the same evidence validation and overlap
+counts. Test both statements against an expanding unrelated project
+using SQLite VM steps, including a memory reached through multiple paths.
+
+Pass the worker's open connection to the extractor after the claim commits.
+Reuse the family validation connection for exact replay. Keep checkpoint
+and lease transitions separate. Never extend a transaction across provider
+I/O. Preserve the worker's existing per-turn maintenance and ordinary open
+behavior. Assert that a blocked graph turn needs no extra connection.
+
 The schedule remains after current extraction tasks and durable jobs, and
 before embedding backfill. Automatic capture remains unchanged.
 
