@@ -98,8 +98,9 @@ hooks、MCP 注册、worker 和常见的安装路径漂移。
 `context-pages-*` 文件沿用数据库的加密策略，只保存项目摘要和磁盘位置。
 首次访问项目可能稍慢。每次检索和审核仍以当前数据库为准。
 
-hook 退出后，已提交的记录可能仍在 `remem.db-wal` 中。保留数据库及其附属文件，
-用 `remem admin backup` 生成一致的备份。只复制主库可能漏掉刚提交的记录。
+hook 退出后，已提交的记录可能仍在 `remem.db-wal` 中。macOS 上的后台进程会在写入
+暂停或积累到 65,536 帧时尝试写回。长时间读取可能推迟写回。请保留数据库及其附属
+文件，用 `remem admin backup` 生成一致的备份。只复制主库可能漏掉刚提交的记录。
 
 仓库贡献者可运行[隔离的可执行 smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh)，
 验证重复 SessionStart 注入抑制。

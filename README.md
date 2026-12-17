@@ -130,8 +130,11 @@ Every result still comes from the current database. The first visit to a
 project may take longer while remem learns which pages it uses.
 
 Committed hook writes can remain in `remem.db-wal` after the last hook exits.
-Keep the database and its sidecars together. Use `remem admin backup` for a
-consistent backup instead of copying the main file alone.
+On macOS a background helper waits for a pause in writes or 65,536 pending
+frames before attempting a passive checkpoint. Long-running readers can
+delay writeback. Keep the database and its sidecars together. Use
+`remem admin backup` for a consistent backup. Copying the main file alone
+can miss recent commits.
 
 Repository contributors can verify duplicate SessionStart suppression with the
 [isolated executable smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh).

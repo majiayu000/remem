@@ -4,11 +4,12 @@
 
 The hook entrypoint sets one process-wide flag in runtime configuration.
 Context rendering, storage and embedding deadlines read this policy without
-depending on the hook adapter. An ordinary CLI, worker or checkpoint child starts with it unset.
+depending on the hook adapter. An ordinary CLI, worker or checkpoint child
+starts with it unset.
 
 Use SQLite's connection-scoped NO_CKPT_ON_CLOSE on gated SessionStart and
-live hook connections. Keep encrypted WAL commits, synchronous mode and
-automatic checkpointing. Ordinary connections retain normal close behavior.
+live hook connections. Keep encrypted WAL commits and synchronous mode.
+Ordinary connections retain normal close behavior and automatic checkpoints.
 On hook open, inspect uncheckpointed frames with wal_checkpoint(NOOP).
 At 128 or more outstanding frames, request one nonblocking PASSIVE checkpoint
 from the same executable after the hook has released its connections and
@@ -16,14 +17,19 @@ before the normal 1,000-frame threshold. Isolate all standard streams.
 Throttle launches per database. No migration, AI work or capture runs in the
 helper. On macOS the first write to a cloned file can block unrelated file
 opens. Keep the WAL index available between closely spaced commands by
-leaving one idle helper connection open without a read transaction. Wait for
-750 ms without WAL changes, capped at 30 seconds per launch. Only the
-background child waits.
-When an exclusive helper lock is already held, allow that macOS hook
-connection up to 16,384 frames (64 MiB at 4 KiB per page, plus headers)
-before automatic checkpointing. Keep the normal 1,000-frame threshold
-without an active helper. Both thresholds trigger passive maintenance,
-not a file size limit when a reader pins the WAL.
+leaving one idle helper connection open without a read transaction.
+Sample outstanding frames with NOOP at 750 ms intervals. Defer PASSIVE
+only while the count strictly increases and stays below 65,536 frames
+(256 MiB at 4 KiB per page, plus headers). This measures current debt
+even after SQLite recycles a large WAL file. An elapsed timer alone can
+trigger a first copy-on-write in the middle of steady traffic.
+Only while a helper owns the exclusive lock and the outstanding count
+is below that mark, disable automatic checkpoints on the individual
+macOS hook connection. If the helper exits or debt reaches the mark,
+new connections keep SQLite's 1,000-frame automatic checkpoint. A
+transaction can cross the mark between probes. Readers can pin frames,
+so this bounds deferral, not the physical file size. Test sustained
+growth, pressure, helper exit and reader pins independently.
 Contention and launch failures leave normal SQLite recovery in place.
 Test visibility from a fresh connection and an explicit checkpoint. Measure
 first access separately from repeated starts, including the checkpoint

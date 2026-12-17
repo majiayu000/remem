@@ -17,8 +17,11 @@ current-truth checks, provenance and attribution.
 - The next prompt and capture must not be forced to checkpoint that WAL
   on close. Local maintenance must not schedule extraction or contact a
   model. A slow reader must not cause a process launch per event.
-- Avoid starting a main-file write in the middle of a short burst of macOS
-  hook calls. Continuous traffic must not postpone maintenance indefinitely.
+- On macOS, let a live helper defer writeback through a burst of hook
+  calls, including bursts lasting more than 30 seconds. Checkpoint when
+  growth stops or the outstanding work reaches a bounded high-water mark.
+  An idle or failed helper must not leave automatic maintenance disabled
+  for subsequent hooks. A reused, mostly empty WAL must count as such.
 - A repeat visit to a project may advise the OS to prefetch encrypted
   ranges. Start retrieval without waiting for advisory reads to finish.
   Run normal SQL, ranking, poisoning checks, expiration checks and

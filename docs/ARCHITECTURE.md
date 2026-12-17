@@ -114,11 +114,12 @@ Gated SessionStart and live capture connections leave committed records in
 the WAL on close. After a hook sees at least 128 outstanding frames, the same
 executable can perform a passive checkpoint in a separate process. An exclusive
 file lock and a one-second launch interval bound maintenance. On macOS the
-helper holds an idle connection for at most 30 seconds while waiting for a
-pause in WAL writes. A hook that observes the exclusive helper lock can defer the
-automatic checkpoint until 16,384 frames on its own connection. With no
-helper, the normal 1,000-frame trigger applies. Durability settings stay
-unchanged. The helper runs no capture, migration or extraction work.
+helper checks outstanding frames every 750 ms. It waits while the count
+grows, up to 65,536 frames. Only a hook that sees this helper and a backlog
+below that mark can leave automatic checkpointing to the helper. New
+connections otherwise use SQLite's normal 1,000-frame trigger. Durability
+settings stay unchanged. The helper runs no capture, migration or extraction
+work.
 
 On macOS, standalone context processes observe SQLite page numbers and use up
 to 64 encrypted hint files in the data directory. Each hint covers at most

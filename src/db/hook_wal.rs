@@ -15,29 +15,36 @@ use rusqlite::Connection;
 // Start well before SQLite's normal 1,000-frame automatic checkpoint.
 const EARLY_CHECKPOINT_FRAMES: i64 = 128;
 #[cfg(target_os = "macos")]
-const BURST_CHECKPOINT_FRAMES: i64 = 16_384; // 64 MiB with 4 KiB pages.
+const MAX_DEFERRED_FRAMES: i64 = 65_536; // 256 MiB with 4 KiB pages.
 const MIN_LAUNCH_INTERVAL: Duration = Duration::from_secs(1);
 static CHECKPOINT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn prepare(conn: &Connection) {
-    if let Err(error) = prepare_inner(conn, crate::runtime_config::hook_runtime_mode()) {
-        crate::log::warn("db", &format!("hook WAL maintenance unavailable: {error}"));
+    match prepare_inner(conn, crate::runtime_config::hook_runtime_mode()) {
+        Ok(true) => CHECKPOINT_REQUESTED.store(true, Ordering::Relaxed),
+        Ok(false) => {}
+        Err(error) => crate::log::warn("db", &format!("hook WAL maintenance unavailable: {error}")),
     }
 }
 
-fn prepare_inner(conn: &Connection, hook: bool) -> Result<()> {
+// Return whether this process should request a checkpoint after the hook.
+fn prepare_inner(conn: &Connection, hook: bool) -> Result<bool> {
     conn.set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
-    if hook && checkpoint_due(conn)? {
-        #[cfg(target_os = "macos")]
-        if helper_active()? {
-            // Keep the hook that crosses 1,000 frames from undoing the
-            // helper's idle wait. This setting is local to this connection.
-            conn.pragma_update(None, "wal_autocheckpoint", BURST_CHECKPOINT_FRAMES)?;
-            return Ok(());
-        }
-        CHECKPOINT_REQUESTED.store(true, Ordering::Relaxed);
+    if !hook {
+        return Ok(false);
     }
-    Ok(())
+    let pending = pending_frames(conn)?;
+    if pending < EARLY_CHECKPOINT_FRAMES {
+        return Ok(false);
+    }
+    #[cfg(target_os = "macos")]
+    if pending < MAX_DEFERRED_FRAMES && helper_active()? {
+        // Only this connection delegates checkpoints. If the helper dies
+        // or stops making progress, a later hook keeps SQLite's default.
+        conn.pragma_update(None, "wal_autocheckpoint", 0)?;
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 // A checkpoint can contend with this very hook's reads during copy-on-write.
@@ -116,11 +123,11 @@ fn launch_checkpoint() -> Result<()> {
     Ok(())
 }
 
-fn checkpoint_due(conn: &Connection) -> Result<bool> {
+fn pending_frames(conn: &Connection) -> Result<i64> {
     let (frames, written) = conn.query_row("PRAGMA main.wal_checkpoint(NOOP)", [], |row| {
         Ok((row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
     })?;
-    Ok(frames - written >= EARLY_CHECKPOINT_FRAMES)
+    Ok(frames - written)
 }
 
 pub(crate) fn checkpoint() -> Result<()> {
@@ -135,25 +142,25 @@ fn checkpoint_inner() -> Result<()> {
     let conn = super::open_db_without_vector_maintenance()?;
     conn.set_db_config(SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
     #[cfg(target_os = "macos")]
-    wait_for_wal_pause(&super::try_db_path()?.with_file_name("remem.db-wal"));
+    wait_for_wal_pause(&conn)?;
     conn.execute_batch("PRAGMA main.wal_checkpoint(PASSIVE)")?;
     Ok(())
 }
 
 // A first copy-on-write on APFS can block even a concurrent stat of the
 // main file. Keep the WAL index alive across a burst without a transaction
-// pinning any frames. Continuous writes cannot extend the deadline.
+// pinning any frames. SQLite can recycle a large WAL without shrinking it,
+// so use the current frame count, not file size or time since launch.
 #[cfg(target_os = "macos")]
-fn wait_for_wal_pause(wal: &std::path::Path) {
-    const QUIET: Duration = Duration::from_millis(750);
-    let start = std::time::Instant::now();
-    while let Ok(modified) = wal.symlink_metadata().and_then(|m| m.modified()) {
-        let remaining = Duration::from_secs(30).saturating_sub(start.elapsed());
-        let delay = QUIET.saturating_sub(modified.elapsed().unwrap_or_default());
-        if delay.is_zero() || remaining.is_zero() {
-            break;
+fn wait_for_wal_pause(conn: &Connection) -> Result<()> {
+    let mut previous = 0;
+    loop {
+        let pending = pending_frames(conn)?;
+        if pending <= previous || pending >= MAX_DEFERRED_FRAMES {
+            return Ok(());
         }
-        std::thread::sleep(delay.min(remaining));
+        previous = pending;
+        std::thread::sleep(Duration::from_millis(750));
     }
 }
 
@@ -163,7 +170,7 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn burst_threshold_is_local_to_a_hook_with_a_live_helper() -> Result<()> {
+    fn a_hook_crossing_the_old_burst_limit_leaves_writeback_to_the_live_helper() -> Result<()> {
         let dir = crate::db::test_support::ScopedTestDataDir::new_offline("wal-burst");
         let conn = crate::db::open_db()?;
         conn.execute_batch("CREATE TABLE wal_burst (v BLOB); PRAGMA wal_checkpoint(TRUNCATE)")?;
@@ -177,26 +184,31 @@ mod tests {
             .create_new(true)
             .open(dir.path.join("wal-checkpoint.lock"))?;
         guard.try_lock_exclusive()?;
-        prepare_inner(&conn, true)?;
-        assert_eq!(
-            pragma(&conn, "wal_autocheckpoint")?,
-            BURST_CHECKPOINT_FRAMES
-        );
+        assert!(!prepare_inner(&conn, true)?);
         assert_eq!(pragma(&conn, "synchronous")?, synchronous);
-        conn.execute("INSERT INTO wal_burst VALUES (zeroblob(4500000))", [])?;
-        assert!(checkpoint_due(&conn)?);
+        for _ in 0..8 {
+            conn.execute("INSERT INTO wal_burst VALUES (zeroblob(8500000))", [])?;
+        }
+        let (frames, written) = conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| {
+            Ok((row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
+        })?;
+        assert!(frames >= 16_384);
+        assert_eq!(written, 0, "the hook performed a checkpoint at commit");
+        assert_eq!(pragma(&conn, "wal_autocheckpoint")?, 0);
         drop(conn);
         // A helper that exits without checkpointing must not leave a sticky
         // override. The next connection can still drain the committed WAL.
         drop(guard);
         assert!(!helper_active()?);
         let next = crate::db::open_db_without_vector_maintenance()?;
+        assert!(prepare_inner(&next, true)?);
         assert_eq!(pragma(&next, "wal_autocheckpoint")?, 1000);
         next.execute("INSERT INTO wal_burst VALUES (NULL)", [])?;
-        assert!(!checkpoint_due(&next)?);
+        assert_eq!(pending_frames(&next)?, 0);
+        assert!(!prepare_inner(&next, true)?);
         let bytes: i64 =
             next.query_row("SELECT sum(length(v)) FROM wal_burst", [], |r| r.get(0))?;
-        assert_eq!(bytes, 5_300_000);
+        assert_eq!(bytes, 68_800_000);
         Ok(())
     }
 
@@ -208,17 +220,19 @@ mod tests {
         let reader = Connection::open(dir.db_path())?;
         reader.execute_batch("BEGIN; SELECT * FROM wal_fixture")?;
         conn.execute("INSERT INTO wal_fixture VALUES (zeroblob(800000))", [])?;
-        assert!(checkpoint_due(&conn)?);
+        let pending = pending_frames(&conn)?;
+        assert!(pending >= EARLY_CHECKPOINT_FRAMES);
         checkpoint()?;
-        assert!(checkpoint_due(&conn)?, "a reader still pins the WAL");
+        assert_eq!(pending_frames(&conn)?, pending, "reader pins the WAL");
         reader.execute_batch("COMMIT")?;
-        assert!(checkpoint_due(&conn)?);
-        assert!(
-            checkpoint_due(&conn)?,
-            "the probe must leave the frames untouched"
+        assert_eq!(pending_frames(&conn)?, pending);
+        assert_eq!(
+            pending_frames(&conn)?,
+            pending,
+            "probe must leave frames untouched"
         );
         checkpoint()?;
-        assert!(!checkpoint_due(&conn)?);
+        assert_eq!(pending_frames(&conn)?, 0);
         let size: i64 = reader.query_row("SELECT length(v) FROM wal_fixture", [], |r| r.get(0))?;
         assert_eq!(size, 800000);
         Ok(())
