@@ -3,6 +3,76 @@ use crate::db::{self, test_support::ScopedTestDataDir};
 use super::super::run;
 use super::{configure_codex_stub, insert_compressible_observations};
 
+#[test]
+fn dream_continuation_requires_the_current_live_dream_lease() -> anyhow::Result<()> {
+    let _dir = ScopedTestDataDir::new_offline("once-dream-lease");
+    let mut conn = db::open_db()?;
+    let dream = super::enqueue_worker_job(&conn, db::JobType::Dream, "/once-dream")?;
+    let claim = db::claim_next_job(&mut conn, "one", 60)?.unwrap();
+    assert_eq!(claim.id, dream);
+    assert!(db::continue_dream_job(&conn, dream, "other").is_err());
+    conn.execute(
+        "UPDATE jobs SET lease_expires_epoch = 1 WHERE id = ?1",
+        [dream],
+    )?;
+    assert!(db::continue_dream_job(&conn, dream, "one").is_err());
+    db::release_expired_job_leases(&conn)?;
+    assert_eq!(db::claim_next_job(&mut conn, "two", 60)?.unwrap().id, dream);
+    assert!(db::continue_dream_job(&conn, dream, "one").is_err());
+    db::mark_job_done(&conn, dream, "two")?;
+    assert!(db::continue_dream_job(&conn, dream, "two").is_err());
+
+    let other = super::enqueue_worker_job(&conn, db::JobType::Compress, "/once-dream")?;
+    assert_eq!(db::claim_next_job(&mut conn, "one", 60)?.unwrap().id, other);
+    assert!(db::continue_dream_job(&conn, other, "one").is_err());
+    db::mark_job_done(&conn, other, "one")?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn once_dream_keeps_unfinished_clusters_pending_across_restarts() -> anyhow::Result<()> {
+    let dir = ScopedTestDataDir::new_offline("once-dream-clusters");
+    let conn = db::open_db()?;
+    let stub = dir.path.join("codex");
+    super::install_stub_codex(&stub);
+    configure_codex_stub(stub.to_str().unwrap())?;
+    let project = "/once-dream";
+    for group in 0..6 {
+        for member in 0..2 {
+            conn.execute(
+                "INSERT INTO memories
+                 (project, topic_key, title, content, memory_type, created_at_epoch, updated_at_epoch)
+                 VALUES (?1, ?2, 'Distinct entries', ?2, 'decision', 1, 1)",
+                (project, format!("group-{group}-separate-topics-{member}")),
+            )?;
+        }
+    }
+    let job = super::enqueue_worker_job(&conn, db::JobType::Dream, project)?;
+    for (calls, state) in [(4, "pending"), (6, "done")] {
+        run(true, 1).await?;
+        assert_eq!(
+            std::fs::read_to_string(dir.path.join("codex.calls"))?
+                .lines()
+                .count(),
+            calls
+        );
+        let count: i64 = conn.query_row(
+            "SELECT count(*) FROM dream_cluster_decisions WHERE project = ?1 AND decision = 'no_merge'",
+            [project], |row| row.get(0),
+        )?;
+        assert_eq!(count, calls as i64);
+        let clean: bool = conn.query_row(
+            "SELECT state = ?1 AND attempt_count = 0 AND lease_owner IS NULL
+                 AND lease_expires_epoch IS NULL AND last_error IS NULL
+             FROM jobs WHERE id = ?2",
+            (state, job),
+            |row| row.get(0),
+        )?;
+        assert!(clean, "expected original Dream job to be {state}");
+    }
+    Ok(())
+}
+
 fn queue_graph(
     conn: &rusqlite::Connection,
     project: &str,

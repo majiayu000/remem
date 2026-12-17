@@ -48,11 +48,19 @@ process-local enrichment schedule:
   failure-only tight loop.
 
 The once-worker also owns a process-local budget of four work items and a
-180-second admission deadline. Extraction tasks, Compress/Dream jobs, and
-attempted enrichment rows consume that shared budget. Purely local cleanup,
+180-second admission deadline. Extraction tasks, Compress jobs, Dream clusters
+and attempted enrichment rows consume that shared budget. Purely local cleanup,
 rule compilation, and retired-job transitions do not consume AI budget. The
 check runs between items and does not cancel a provider request already in
-flight. Daemon mode does not use the process-lifetime item budget; its
+flight. A once-worker Dream claim processes at most one eligible cluster.
+If others remain, release that exact unexpired lease to pending without
+incrementing the failure counter or changing the project, profile or priority.
+Re-plan from durable decisions after each claim. Successful or quarantined
+decisions stand even if the worker stops before releasing the lease.
+Keep cluster failures on the normal job retry path and try untouched clusters
+before reattempting failures on bounded claims. Check the four-item
+boundary with more than four clusters and run again to verify continuation.
+Daemon mode does not use the process-lifetime item budget. Its
 enrichment lane remains rate-limited independently.
 
 Only a graph dependency wait determined before generation and durably

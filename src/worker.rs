@@ -551,12 +551,24 @@ pub(crate) async fn run_with_hook_recovery(
 
             let timed = tokio::time::timeout(
                 Duration::from_secs(JOB_TIMEOUT_SECS),
-                job::process_job(&job),
+                job::process_job(&job, once),
             )
             .await;
             let conn = db::open_db()?;
             match timed {
-                Ok(Ok(())) => {
+                Ok(Ok(job::JobStep::MoreDreamClusters)) => {
+                    db::continue_dream_job(&conn, job.id, &lease_owner).inspect_err(|error| {
+                        crate::log::error(
+                            "worker",
+                            &format!("job transition failed id={} operation=continue_dream expected_owner={lease_owner} error={error}", job.id),
+                        );
+                    })?;
+                    crate::log::info(
+                        "worker",
+                        &format!("Dream job id={} has more clusters pending", job.id),
+                    );
+                }
+                Ok(Ok(job::JobStep::Done)) => {
                     mark_successful_job(&conn, job.id, job.job_type, &job.project, &lease_owner)?;
                 }
                 Ok(Err(e)) => {

@@ -105,6 +105,23 @@ pub fn mark_job_done(conn: &Connection, job_id: i64, lease_owner: &str) -> Resul
     Ok(())
 }
 
+/// Progress has already been persisted in dream_cluster_decisions. Keep
+/// the active project slot and its payload, without consuming a retry.
+pub(crate) fn continue_dream_job(conn: &Connection, job_id: i64, lease_owner: &str) -> Result<()> {
+    let tx = immediate_transaction(conn, "continue Dream job")?;
+    let updated = tx.execute(
+        "UPDATE jobs
+         SET state = 'pending', lease_owner = NULL, lease_expires_epoch = NULL,
+             updated_at_epoch = ?1
+         WHERE id = ?2 AND job_type = 'dream' AND state = 'processing'
+           AND lease_owner = ?3 AND lease_expires_epoch >= ?1",
+        params![chrono::Utc::now().timestamp(), job_id, lease_owner],
+    )?;
+    ensure_lease_transition(&tx, updated, job_id, lease_owner)?;
+    tx.commit().context("commit Dream continuation")?;
+    Ok(())
+}
+
 pub fn mark_job_failed(
     conn: &Connection,
     job_id: i64,
