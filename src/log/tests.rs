@@ -395,6 +395,41 @@ fn rotate_if_needed_reduced_retention_cleans_stale_suffixes_before_size_check() 
 }
 
 #[test]
+fn reduced_retention_cleans_sparse_rotations_but_leaves_unowned_names() {
+    let data_dir = ScopedTestDataDir::new("log-rotate-sparse");
+    std::fs::create_dir_all(&data_dir.path).expect("log directory should exist");
+    let path = data_dir.path.join("remem.log");
+    let last = rotated_log_path(&path, MAX_LOG_ROTATED_FILES);
+    let unrelated = [
+        rotated_log_path(&path, MAX_LOG_ROTATED_FILES + 1),
+        path.with_file_name("remem.log.004"),
+        path.with_file_name("summary-hook-spill.replay-1-2-3.failed.lock"),
+    ];
+    for file in &unrelated {
+        std::fs::write(file, "keep").expect("unrelated file should write");
+    }
+    for num_files in [0, MAX_LOG_ROTATED_FILES + 1] {
+        for i in 0..num_files {
+            std::fs::write(data_dir.path.join(format!("spill-{i}.lock")), b"")
+                .expect("spill fixture");
+        }
+        std::fs::write(&last, "stale").expect("sparse log should write");
+        let health = super::log_health_snapshot().expect("log health should read");
+        assert_eq!(health.total_bytes, 5);
+
+        rotate_if_needed(&path, 9999, 3).expect("rotation should succeed");
+
+        assert!(!last.exists());
+        for file in &unrelated {
+            assert_eq!(
+                std::fs::read_to_string(file).expect("unrelated file"),
+                "keep"
+            );
+        }
+    }
+}
+
+#[test]
 fn rotate_if_needed_zero_retention_removes_active_and_suffixes() {
     let data_dir = ScopedTestDataDir::new("log-rotate-zero-retention");
     let path = data_dir.path.join("logs").join("rotate-zero.log");

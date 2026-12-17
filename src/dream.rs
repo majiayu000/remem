@@ -50,18 +50,24 @@ pub async fn process_dream_job(project: &str) -> Result<()> {
 }
 
 pub async fn process_dream_job_with_host(project: &str, host: &str) -> Result<()> {
-    process_dream_job_with_selection(project, Some(host), None).await
+    process_dream_job_with_selection(project, Some(host), None, false)
+        .await
+        .map(|_| ())
 }
 
 pub async fn process_dream_job_with_profile(project: &str, profile: Option<&str>) -> Result<()> {
-    process_dream_job_with_selection(project, None, profile).await
+    process_dream_job_with_selection(project, None, profile, false)
+        .await
+        .map(|_| ())
 }
 
-async fn process_dream_job_with_selection(
+/// Returns true if a bounded claim left more eligible clusters to process.
+pub(crate) async fn process_dream_job_with_selection(
     project: &str,
     host: Option<&str>,
     profile: Option<&str>,
-) -> Result<()> {
+    single_cluster: bool,
+) -> Result<bool> {
     let host = host.map(str::to_string);
     let profile = profile.map(str::to_string);
     let mut conn = crate::db::open_db()?;
@@ -76,7 +82,13 @@ async fn process_dream_job_with_selection(
             ),
         );
     }
-    process_clusters(project, &mut conn, &plan.eligible, |cluster, project| {
+    let more = single_cluster && plan.eligible.len() > 1;
+    let batch = if more {
+        std::slice::from_ref(&plan.eligible[plan.next_index])
+    } else {
+        &plan.eligible
+    };
+    process_clusters(project, &mut conn, batch, |cluster, project| {
         Box::pin(merge_cluster(
             cluster,
             project,
@@ -84,7 +96,8 @@ async fn process_dream_job_with_selection(
             profile.clone(),
         ))
     })
-    .await
+    .await?;
+    Ok(more)
 }
 
 #[cfg(test)]

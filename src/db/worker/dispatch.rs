@@ -4,7 +4,9 @@ use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBe
 // Shared eligibility keeps queue hints, group registration and claim selection
 // aligned. These queries contain only identifiers and scheduling metadata.
 pub(crate) const READY_EXTRACTION_DISPATCH_SQL: &str =
-    "SELECT id, task_kind, host_id, project_id, priority, created_at_epoch
+    "SELECT id, task_kind, host_id, project_id, priority,
+            CASE WHEN task_kind = 'graph_candidate' AND next_retry_epoch > created_at_epoch
+                 THEN next_retry_epoch ELSE created_at_epoch END AS ready_since
      FROM extraction_tasks WHERE status = 'pending'
        AND (next_retry_epoch IS NULL OR next_retry_epoch <= ?1)";
 

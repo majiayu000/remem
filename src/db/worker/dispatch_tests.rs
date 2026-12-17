@@ -101,6 +101,33 @@ fn sequence(conn: &Connection) -> Result<i64> {
 }
 
 #[test]
+fn graph_waits_do_not_reclaim_a_group_ahead_of_older_ready_tasks() -> Result<()> {
+    let mut conn = setup()?;
+    let kind = ExtractionTaskKind::GraphCandidate;
+    let waiting = capture(&conn, kind, "/tmp/graph", "waiting", "first")?;
+    let ready = capture(&conn, kind, "/tmp/graph", "ready", "second")?;
+    conn.execute("UPDATE extraction_tasks SET created_at_epoch = 1", [])?;
+    let first = db::claim_next_extraction_task(&mut conn, "a", 60)?.unwrap();
+    assert_eq!(first.id, waiting);
+    db::wait_extraction_task(&conn, waiting, "a", "local dependency", 300)?;
+    // The next process starts after the first task's retry timer elapsed.
+    conn.execute(
+        "UPDATE extraction_tasks SET next_retry_epoch = 301 WHERE id = ?1",
+        [waiting],
+    )?;
+    let before_skip = history(&conn)?;
+    assert!(db::claim_next_extraction_task_with_graph(&mut conn, "a", 60, false)?.is_none());
+    assert_eq!(history(&conn)?, before_skip);
+    let second = db::claim_next_extraction_task(&mut conn, "b", 60)?.unwrap();
+    assert_eq!(second.id, ready);
+    finish(&conn, &second, "b")?;
+    let third = db::claim_next_extraction_task(&mut conn, "c", 60)?.unwrap();
+    assert_eq!(third.id, waiting);
+    assert_eq!(third.attempts, 0);
+    Ok(())
+}
+
+#[test]
 fn dispatch_hot_capture_and_new_arrivals_cannot_starve_waiting_groups() -> Result<()> {
     let mut conn = setup()?;
     let hot = capture(

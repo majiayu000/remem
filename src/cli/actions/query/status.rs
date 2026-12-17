@@ -34,7 +34,7 @@ fn load_status_report() -> Result<StatusReport> {
         .with_context(|| format!("failed to stat database path {}", db_path.display()))?
         .len();
     let version = crate::build_info::version_label();
-    let stats = db::query_system_stats(&conn)?;
+    let (stats, extract_pending_by_kind) = db::query_system_stats_with_pending(&conn)?;
     let replayable_legacy_pending =
         db::pending::admin::count_legacy_migration_candidates(&conn, None, i64::MAX)? as i64;
 
@@ -108,6 +108,7 @@ fn load_status_report() -> Result<StatusReport> {
             latest_drop_reason: stats.latest_capture_drop_reason,
             latest_drop_detail: stats.latest_capture_drop_detail,
             extract_todo: stats.pending_extraction_tasks,
+            extract_pending_by_kind,
             extract_running: stats.processing_extraction_tasks,
             extract_expired: stats.expired_processing_extraction_tasks,
             extract_failed: stats.failed_extraction_tasks,
@@ -450,6 +451,20 @@ fn print_status_report(report: &StatusReport) {
         "  Extract todo: {:>6}",
         report.capture_pipeline.extract_todo
     );
+    for group in &report.capture_pipeline.extract_pending_by_kind {
+        let age = chrono::Utc::now()
+            .timestamp()
+            .saturating_sub(group.oldest_created_at_epoch)
+            .max(0);
+        println!(
+            "    {}: {} pending, {} ready, {} retrying, oldest created {}h ago",
+            group.task_kind,
+            group.pending,
+            group.ready,
+            group.retrying,
+            age / 3600
+        );
+    }
     println!(
         "  Extract run:  {:>6}",
         report.capture_pipeline.extract_running

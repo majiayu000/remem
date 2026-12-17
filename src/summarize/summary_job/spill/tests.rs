@@ -44,8 +44,13 @@ async fn stale_db_spill_replays_after_schema_is_initialized() -> anyhow::Result<
     .to_string();
     super::super::hook::summarize_input(&current_input, Some("codex-cli"), None).await?;
 
-    assert!(!summary_spill_path().exists());
+    assert!(
+        summary_spill_path().exists(),
+        "Stop must not replay historical input"
+    );
     let conn = db::open_db()?;
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 1);
+    assert!(!summary_spill_path().exists());
     let rollup_tasks: i64 = conn.query_row(
         "SELECT COUNT(*) FROM extraction_tasks t
              JOIN sessions s ON s.id = t.session_row_id
@@ -102,6 +107,8 @@ async fn current_stop_payload_wins_over_same_session_spill_replay() -> anyhow::R
     .to_string();
     super::super::hook::summarize_input(&current_input, Some("codex-cli"), None).await?;
 
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 1);
+    assert!(!summary_spill_path().exists());
     let (event_count, payload): (i64, String) = conn.query_row(
         "SELECT COUNT(*), COALESCE(MAX(content_text), '')
              FROM captured_events
@@ -370,5 +377,45 @@ async fn replay_error_does_not_drop_current_summary_payload() -> anyhow::Result<
         |row| row.get(0),
     )?;
     assert_eq!(rollup_tasks, 1);
+    Ok(())
+}
+
+#[test]
+fn earlier_live_stop_does_not_hide_a_later_spill_or_another_host() -> anyhow::Result<()> {
+    let dir = ScopedTestDataDir::new("summary-later-spill");
+    let conn = db::open_db()?;
+    let input = |text| {
+        serde_json::json!({
+            "session_id": "same-session",
+            "cwd": dir.path,
+            "last_assistant_message": text,
+        })
+        .to_string()
+    };
+    super::super::hook::enqueue_summary_payload(
+        &conn,
+        &input("live"),
+        Some("codex-cli"),
+        None,
+        super::super::replay::SummaryPayloadOrigin::Live,
+    )?;
+    for host in ["codex-cli", "claude-code"] {
+        spill_summary_hook_payload(
+            &input("later"),
+            Some(host),
+            None,
+            None,
+            &anyhow::anyhow!("busy"),
+        )?;
+    }
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 2);
+    let count: i64 = conn.query_row(
+        "SELECT count(*) FROM captured_events WHERE event_type = 'session_stop'
+         AND session_id = 'same-session' AND json_extract(content_text, '$.last_assistant_message') = 'later'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(count, 2);
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 0);
     Ok(())
 }

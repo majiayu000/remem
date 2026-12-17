@@ -130,6 +130,8 @@ struct HookCli {
 
 #[derive(Subcommand)]
 enum HookCommand {
+    #[command(hide = true)]
+    CheckpointWal,
     Context {
         #[arg(long)]
         cwd: Option<String>,
@@ -163,8 +165,12 @@ enum HookCommand {
 }
 
 pub async fn run() -> Result<()> {
-    crate::hook_runtime::enter_hook_runtime_mode();
-    match HookCli::parse().command {
+    let command = HookCli::parse().command;
+    if !matches!(command, HookCommand::CheckpointWal) {
+        crate::runtime_config::hook::enter_hook_runtime_mode();
+    }
+    match command {
+        HookCommand::CheckpointWal => crate::db::hook_wal::checkpoint(),
         HookCommand::Context {
             cwd,
             session_id,
@@ -194,7 +200,7 @@ pub(crate) async fn run_context(
     }
     #[cfg(unix)]
     if context::warm::is_helper() {
-        return log_hook_failure("context", context::warm::serve().await);
+        return finish_hook("context", context::warm::serve().await);
     }
     let result = match parse_explicit_hook_host(host.as_deref()) {
         Ok(Some(crate::identity::InstallHost::Cursor)) => {
@@ -214,7 +220,7 @@ pub(crate) async fn run_context(
         ),
         Err(error) => Err(error),
     };
-    log_hook_failure("context", result)
+    finish_hook("context", result)
 }
 
 pub(crate) async fn run_session_init(host: Option<String>) -> Result<()> {
@@ -229,7 +235,7 @@ pub(crate) async fn run_session_init(host: Option<String>) -> Result<()> {
         Ok(_) => observe::session_init(host.as_deref()).await,
         Err(error) => Err(error),
     };
-    log_hook_failure("session-init", result)
+    finish_hook("session-init", result)
 }
 
 pub(crate) async fn run_observe(host: Option<String>) -> Result<()> {
@@ -241,7 +247,7 @@ pub(crate) async fn run_observe(host: Option<String>) -> Result<()> {
         Ok(_) => observe::observe(host.as_deref()).await,
         Err(error) => Err(error),
     };
-    log_hook_failure("observe", result)
+    finish_hook("observe", result)
 }
 
 pub(crate) async fn run_summarize(host: Option<String>, profile: Option<String>) -> Result<()> {
@@ -253,14 +259,15 @@ pub(crate) async fn run_summarize(host: Option<String>, profile: Option<String>)
         Ok(_) => summarize::summarize(host.as_deref(), profile.as_deref()).await,
         Err(error) => Err(error),
     };
-    log_hook_failure("summarize", result)
+    finish_hook("summarize", result)
 }
 
 /// Write a hook command's terminal error to `remem.log`; the process exit
 /// path still prints it to stderr. Hosts such as the DSH adapter discard hook
 /// stderr and send users to the log, where a bare non-zero exit left nothing
 /// to read.
-fn log_hook_failure(command: &str, result: Result<()>) -> Result<()> {
+fn finish_hook(command: &str, result: Result<()>) -> Result<()> {
+    crate::db::hook_wal::finish();
     if let Err(error) = &result {
         crate::log::error_to_file(command, &format!("hook command failed: {error:#}"));
     }

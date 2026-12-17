@@ -88,6 +88,49 @@ fn warm_render_keeps_gate_writes_and_sees_new_content() -> Result<()> {
 }
 
 #[test]
+fn strict_repeat_reuses_version_before_reading_either_section() -> Result<()> {
+    let dir = ScopedTestDataDir::new("warm-sections");
+    let _writer = runtime_connection()?;
+    let invocation = request(&dir);
+    let mut session = Session::open()?;
+    let request = crate::context::types::ContextRequest {
+        cwd: invocation.cwd.clone(),
+        project: invocation.project.clone(),
+        session_id: invocation.session_id.clone(),
+        hook_source: invocation.source.clone(),
+        current_branch: session.branch(&invocation),
+        host: invocation.host,
+        use_colors: invocation.use_colors,
+    };
+    let policy = crate::context::host::resolve_profile(request.host).default_policy()?;
+    session.render(invocation.clone())?;
+    ACTIVE.set(session.cache.take());
+    let hit = crate::context::injection_gate::pre_render_context_gate(
+        &session.conn,
+        &invocation,
+        &request,
+        &policy,
+        false,
+    );
+    discard();
+    assert!(hit.decision.is_some());
+    assert!(
+        hit.rows.is_none(),
+        "warm repeats should not reload raw sections"
+    );
+    let cold = crate::context::injection_gate::pre_render_context_gate(
+        &session.conn,
+        &invocation,
+        &request,
+        &policy,
+        false,
+    );
+    assert!(cold.rows.is_some());
+    assert_eq!(hit.data_version, cold.data_version);
+    Ok(())
+}
+
+#[test]
 fn broken_store_cannot_reuse_a_previous_success() -> Result<()> {
     let dir = ScopedTestDataDir::new("warm-error");
     let writer = runtime_connection()?;

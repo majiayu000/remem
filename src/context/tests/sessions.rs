@@ -359,3 +359,53 @@ fn insert_owned_summary(
     )
     .unwrap();
 }
+
+#[test]
+fn indexed_summaries_keep_alias_target_and_legacy_visibility_without_duplicates() {
+    let conn = Connection::open_in_memory().unwrap();
+    create_session_summary_schema(&conn);
+    conn.execute_batch(
+        "CREATE TABLE projects (id INTEGER PRIMARY KEY, project_path TEXT NOT NULL);
+         CREATE TABLE project_identity_aliases (
+             alias_path TEXT PRIMARY KEY, canonical_project_id INTEGER NOT NULL, status TEXT NOT NULL
+         );
+         INSERT INTO projects VALUES(1, '/repo');
+         INSERT INTO project_identity_aliases VALUES('/prior', 1, 'active');",
+    ).unwrap();
+    insert_owned_summary(&conn, "/source", "Owner only", "repo", "/prior", None, 100);
+    insert_owned_summary(
+        &conn,
+        "/source",
+        "Target only",
+        "repo",
+        "/elsewhere",
+        Some("/prior"),
+        101,
+    );
+    insert_owned_summary(
+        &conn,
+        "/repo",
+        "All three",
+        "repo",
+        "/repo",
+        Some("/repo"),
+        102,
+    );
+    insert_owned_summary(
+        &conn,
+        "/prior",
+        "Hidden tool",
+        "tool",
+        "/prior",
+        Some("/repo"),
+        103,
+    );
+    insert_session_summary(&conn, "/prior", "Historical row", None, 104);
+    let rows = query_recent_summaries(&conn, "/repo", 10).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.request.as_str())
+            .collect::<Vec<_>>(),
+        ["Historical row", "All three", "Target only", "Owner only"]
+    );
+}

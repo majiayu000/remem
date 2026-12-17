@@ -342,9 +342,15 @@ fn distinct_same_second_invocations_keep_both_item_sets() -> anyhow::Result<()> 
     )?;
 
     assert_ne!(first_run, second_run);
+    for run in [&first_run, &second_run] {
+        assert_eq!(run.len(), 32);
+        assert!(run.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    }
     let rows: (i64, i64) = conn.query_row(
         "SELECT COUNT(*), COUNT(DISTINCT injection_run_id)
-         FROM context_injection_items",
+         FROM context_injection_items
+         WHERE injection_key <> '' AND decision = 'prompt_submit'
+           AND injected_at_epoch = 100 AND context_hash IS NULL",
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;

@@ -516,7 +516,6 @@ fn production_bundle_renderer_is_byte_compatible_and_keeps_index_fallback() {
     let legacy = render_context_output_from_inputs(
         &conn,
         &request,
-        None,
         false,
         policy.clone(),
         inputs.clone(),
@@ -525,7 +524,7 @@ fn production_bundle_renderer_is_byte_compatible_and_keeps_index_fallback() {
     )
     .expect("legacy render");
     let bundled =
-        render_context_output_from_inputs(&conn, &request, None, false, policy, inputs, None, true)
+        render_context_output_from_inputs(&conn, &request, false, policy, inputs, None, true)
             .expect("bundle render");
 
     assert_eq!(bundled.output.as_bytes(), legacy.output.as_bytes());
@@ -583,7 +582,6 @@ fn production_bundle_keeps_early_poisoning_drop_in_audit() {
     let rendered = render_context_output_from_inputs(
         &conn,
         &render_request,
-        None,
         false,
         policy,
         inputs,
@@ -641,7 +639,6 @@ fn production_bundle_reuses_preference_snapshot_and_keeps_branch_agnostic_select
     let legacy = render_context_output_from_inputs(
         &conn,
         &request,
-        None,
         false,
         policy.clone(),
         inputs.clone(),
@@ -650,7 +647,7 @@ fn production_bundle_reuses_preference_snapshot_and_keeps_branch_agnostic_select
     )
     .expect("legacy render");
     let bundled =
-        render_context_output_from_inputs(&conn, &request, None, false, policy, inputs, None, true)
+        render_context_output_from_inputs(&conn, &request, false, policy, inputs, None, true)
             .expect("bundle render");
 
     assert_eq!(bundled.output.as_bytes(), legacy.output.as_bytes());
@@ -688,7 +685,7 @@ fn production_bundle_drops_preferences_removed_by_total_char_limit() {
     });
     let inputs = load_context_render_inputs(&conn, &request, false, &policy);
     let bundled =
-        render_context_output_from_inputs(&conn, &request, None, false, policy, inputs, None, true)
+        render_context_output_from_inputs(&conn, &request, false, policy, inputs, None, true)
             .expect("bundle render");
 
     assert!(!bundled.output.contains("Always run fmt before checks"));

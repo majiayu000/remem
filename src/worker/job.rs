@@ -6,7 +6,12 @@ pub(super) async fn run_rule_compilation_sweep() -> Result<crate::rules::Compile
     tokio::task::spawn_blocking(crate::rules::run_compile_rules_sweep).await?
 }
 
-pub(super) async fn process_job(job: &db::Job) -> Result<()> {
+pub(super) enum JobStep {
+    Done,
+    MoreDreamClusters,
+}
+
+pub(super) async fn process_job(job: &db::Job, once: bool) -> Result<JobStep> {
     match job.job_type {
         db::JobType::Observation => {
             crate::log::warn(
@@ -16,7 +21,7 @@ pub(super) async fn process_job(job: &db::Job) -> Result<()> {
                     job.id
                 ),
             );
-            Ok(())
+            Ok(JobStep::Done)
         }
         db::JobType::Summary => {
             anyhow::bail!(
@@ -26,22 +31,29 @@ pub(super) async fn process_job(job: &db::Job) -> Result<()> {
         db::JobType::Compress => {
             let profile = job_profile(&job.payload_json);
             summarize::process_compress_job(&job.host, &job.project, profile.as_deref()).await?;
-            Ok(())
+            Ok(JobStep::Done)
         }
         db::JobType::Dream => {
             let profile = job_profile(&job.payload_json);
-            if let Some(profile) = profile.as_deref() {
-                crate::dream::process_dream_job_with_profile(&job.project, Some(profile)).await?;
+            let host = profile.is_none().then_some(job.host.as_str());
+            let more = crate::dream::process_dream_job_with_selection(
+                &job.project,
+                host,
+                profile.as_deref(),
+                once,
+            )
+            .await?;
+            Ok(if more {
+                JobStep::MoreDreamClusters
             } else {
-                crate::dream::process_dream_job_with_host(&job.project, &job.host).await?;
-            }
-            Ok(())
+                JobStep::Done
+            })
         }
         db::JobType::CompileRules => {
             let project = job.project.clone();
             tokio::task::spawn_blocking(move || crate::rules::run_compile_rules_job(&project))
                 .await??;
-            Ok(())
+            Ok(JobStep::Done)
         }
         db::JobType::Cleanup => {
             anyhow::bail!("Cleanup jobs require the dedicated non-timeout worker path")

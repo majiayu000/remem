@@ -17,6 +17,12 @@ if [ -z "$output_path" ]; then
 fi
 stdin_path="${TMPDIR:-/tmp}/remem-stub-codex-$$.txt"
 cat > "$stdin_path"
+if grep -q "Merge these memory entries:" "$stdin_path"; then
+  printf '%s\n' call >> "$0.calls"
+  printf '%s\n' '<no_merge reason="distinct observations"/>' > "$output_path"
+  rm -f "$stdin_path"
+  exit 0
+fi
 if grep -q "Task: memory_candidate" "$stdin_path"; then
 cat <<'EOF' > "$output_path"
 <memory_candidate>

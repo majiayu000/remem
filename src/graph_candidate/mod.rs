@@ -85,12 +85,12 @@ pub(crate) struct TrustedGraphEdgeOutcome {
 }
 
 pub(crate) async fn process_graph_candidate_task(
+    conn: &mut Connection,
     task: &db::ExtractionTask,
 ) -> Result<GraphCandidateResult> {
-    let mut conn = db::open_db()?;
     let project = task.project.clone();
     let ai_profile = task.ai_profile.clone();
-    process_with_graph_generator(&mut conn, task, move |prompt| {
+    process_with_graph_generator(conn, task, move |prompt| {
         let project = project.clone();
         let ai_profile = ai_profile.clone();
         async move {

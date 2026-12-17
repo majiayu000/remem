@@ -74,7 +74,6 @@ fn session_start_core_abstains_equal_trust_conflict_instead_of_newest_wins() {
     let rendered = render_context_output_from_inputs(
         &conn,
         &render_request(),
-        None,
         false,
         policy,
         inputs,
@@ -362,7 +361,6 @@ fn winner_materialization_failure_disables_the_entire_core_channel() {
         render_context_output_from_inputs(
             &conn,
             &render_request(),
-            None,
             false,
             policy,
             inputs,
@@ -629,7 +627,6 @@ fn projection_failure_blocks_raw_core_from_session_start_output() {
     let rendered = render_context_output_from_inputs(
         &conn,
         &render_request(),
-        None,
         false,
         policy,
         inputs,

@@ -301,6 +301,8 @@ async fn codex_stop_accepts_spilled_capture_and_replays_it_once() -> anyhow::Res
 
     conn.execute_batch("DROP TRIGGER fail_codex_message;")?;
     summarize_input(&later_stop, Some("codex-cli"), None).await?;
+    assert_eq!(count_stops()?, 0, "live Stop does not drain older spills");
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 1);
     assert_eq!(count_stops()?, 1);
     assert!(!spill_path.exists());
     summarize_input(&later_stop, Some("codex-cli"), None).await?;
@@ -475,7 +477,7 @@ async fn summarize_hook_runs_stop_side_effects_without_summary_job() -> anyhow::
 }
 
 #[tokio::test]
-async fn summarize_hook_replays_same_session_spill_for_different_project() -> anyhow::Result<()> {
+async fn worker_replays_same_session_spill_for_different_project() -> anyhow::Result<()> {
     let test_dir = ScopedTestDataDir::new("summary-hook-project-scoped-spill");
     let conn = db::open_db()?;
     let now = chrono::Utc::now().timestamp();
@@ -517,7 +519,7 @@ async fn summarize_hook_replays_same_session_spill_for_different_project() -> an
     })
     .to_string();
     summarize_input(&current_input, Some("codex-cli"), None).await?;
-
+    assert_eq!(crate::summarize::replay_summary_spills(&conn)?, 1);
     let event_count: i64 = conn.query_row(
         "SELECT COUNT(*)
              FROM captured_events

@@ -132,9 +132,19 @@ pub(super) async fn prepare_remem_e2e(
 }
 
 async fn drain_production_tasks() -> Result<usize> {
+    let mut conn = crate::db::open_db()?;
     let mut drained = 0;
     while drained < MAX_DRAIN_TASKS {
-        if !crate::extraction_worker::run_next(LEASE_OWNER, LEASE_SECS, TASK_TIMEOUT_SECS).await? {
+        if crate::extraction_worker::run_next(
+            &mut conn,
+            LEASE_OWNER,
+            LEASE_SECS,
+            TASK_TIMEOUT_SECS,
+            true,
+        )
+        .await?
+            == crate::extraction_worker::ExtractionStep::Idle
+        {
             return Ok(drained);
         }
         drained += 1;

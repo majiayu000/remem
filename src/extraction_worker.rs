@@ -26,14 +26,24 @@ enum ExtractionTaskOutcome {
     Waiting(String),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ExtractionStep {
+    Idle,
+    DependencyWait,
+    WorkItem,
+}
+
 pub(crate) async fn run_next(
+    conn: &mut rusqlite::Connection,
     lease_owner: &str,
     lease_secs: i64,
     timeout_secs: u64,
-) -> Result<bool> {
-    let mut conn = db::open_db()?;
-    let Some(mut task) = db::claim_next_extraction_task(&mut conn, lease_owner, lease_secs)? else {
-        return Ok(false);
+    include_graph: bool,
+) -> Result<ExtractionStep> {
+    let Some(mut task) =
+        db::claim_next_extraction_task_with_graph(conn, lease_owner, lease_secs, include_graph)?
+    else {
+        return Ok(ExtractionStep::Idle);
     };
 
     crate::log::info(
@@ -50,14 +60,13 @@ pub(crate) async fn run_next(
 
     let timed = tokio::time::timeout(
         Duration::from_secs(timeout_secs),
-        process_extraction_task(&mut task),
+        process_extraction_task(conn, &mut task),
     )
     .await;
-    let conn = db::open_db()?;
     match timed {
         Ok(Ok(ExtractionTaskOutcome::Done { to_event_id })) => {
             db::mark_extraction_task_done(
-                &conn,
+                conn,
                 task.id,
                 lease_owner,
                 completed_boundary(&task, to_event_id)?,
@@ -66,17 +75,11 @@ pub(crate) async fn run_next(
         }
         Ok(Ok(ExtractionTaskOutcome::Deferred(msg))) => {
             let backoff = retry_backoff_secs(task.attempts);
-            db::defer_claimed_extraction_task(&conn, &task, lease_owner, &msg, backoff)?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            db::defer_claimed_extraction_task(conn, &task, lease_owner, &msg, backoff)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
         Ok(Ok(ExtractionTaskOutcome::Waiting(msg))) => {
-            db::wait_extraction_task(
-                &conn,
-                task.id,
-                lease_owner,
-                &msg,
-                DEPENDENCY_WAIT_RETRY_SECS,
-            )?;
+            db::wait_extraction_task(conn, task.id, lease_owner, &msg, DEPENDENCY_WAIT_RETRY_SECS)?;
             crate::log::warn(
                 "worker",
                 &format!(
@@ -86,34 +89,29 @@ pub(crate) async fn run_next(
                     DEPENDENCY_WAIT_RETRY_SECS
                 ),
             );
+            return Ok(ExtractionStep::DependencyWait);
         }
         Ok(Err(e)) => {
             let msg = e.to_string();
             let backoff = retry_backoff_secs(task.attempts);
-            db::mark_claimed_extraction_task_error_or_retry(
-                &conn,
-                &task,
-                lease_owner,
-                &e,
-                backoff,
-            )?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            db::mark_claimed_extraction_task_error_or_retry(conn, &task, lease_owner, &e, backoff)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
         Err(_) => {
             let msg = format!("extraction task timed out after {}s", timeout_secs);
             let backoff = retry_backoff_secs(task.attempts);
             db::mark_claimed_extraction_task_failed_or_retry(
-                &conn,
+                conn,
                 &task,
                 lease_owner,
                 &msg,
                 backoff,
             )?;
-            diagnostics::log_failure_transition(&conn, task.id, &msg)?;
+            diagnostics::log_failure_transition(conn, task.id, &msg)?;
         }
     }
 
-    Ok(true)
+    Ok(ExtractionStep::WorkItem)
 }
 
 pub(crate) async fn run_claimed_exact(
@@ -122,7 +120,7 @@ pub(crate) async fn run_claimed_exact(
     lease_owner: &str,
     timeout_secs: u64,
 ) -> Result<()> {
-    let conn = db::open_db()?;
+    let mut conn = db::open_db()?;
     let mut tasks = match db::load_claimed_exact_replay_family(&conn, task.id, lease_owner) {
         Ok(tasks) => tasks,
         Err(error) => {
@@ -134,7 +132,6 @@ pub(crate) async fn run_claimed_exact(
             )
         }
     };
-    drop(conn);
     for member in &mut tasks {
         member.ai_profile = Some(profile.profile_name.clone());
     }
@@ -161,7 +158,7 @@ pub(crate) async fn run_claimed_exact(
             process_exact_family_with(
                 &mut tasks,
                 &mut active,
-                process_extraction_task,
+                async |task| process_extraction_task(&mut conn, task).await,
                 |task, end| {
                     db::checkpoint_claimed_extraction_task_chunk(
                         &db::open_db()?,
@@ -175,6 +172,7 @@ pub(crate) async fn run_claimed_exact(
         ),
     );
     let timed = tokio::time::timeout(Duration::from_secs(timeout_secs), process).await;
+    drop(conn);
     match timed {
         Ok(Ok(ExtractionTaskOutcome::Done { .. })) => {
             crate::log::info(
@@ -263,31 +261,35 @@ fn archive_exact_outcome_with_class(
     anyhow::bail!("{error}")
 }
 
-async fn process_extraction_task(task: &mut db::ExtractionTask) -> Result<ExtractionTaskOutcome> {
+// The claim has already committed. Reuse its connection without holding a
+// transaction while waiting on a provider or opening the store again per task.
+async fn process_extraction_task(
+    conn: &mut rusqlite::Connection,
+    task: &mut db::ExtractionTask,
+) -> Result<ExtractionTaskOutcome> {
     match task.task_kind {
         db::ExtractionTaskKind::CapturedGitLink => {
-            let mut conn = db::open_db()?;
-            crate::captured_git::link_task_range(&mut conn, task)?;
+            crate::captured_git::link_task_range(conn, task)?;
             Ok(ExtractionTaskOutcome::Done { to_event_id: None })
         }
         db::ExtractionTaskKind::SessionRollup => {
-            crate::session_rollup::process(task).await?;
+            crate::session_rollup::process(conn, task).await?;
             Ok(ExtractionTaskOutcome::Done { to_event_id: None })
         }
         db::ExtractionTaskKind::ObservationExtract => {
-            crate::observation_extract::process(task).await?;
+            crate::observation_extract::process(conn, task).await?;
             Ok(ExtractionTaskOutcome::Done { to_event_id: None })
         }
         db::ExtractionTaskKind::MemoryCandidate => {
-            let result = crate::memory_candidate::process(task).await?;
+            let result = crate::memory_candidate::process(conn, task).await?;
             Ok(memory_candidate_task_outcome(result))
         }
         db::ExtractionTaskKind::UserContextCandidate => {
-            let result = crate::user_context::extraction::process(task).await?;
+            let result = crate::user_context::extraction::process(conn, task).await?;
             Ok(user_context_candidate_task_outcome(result))
         }
         db::ExtractionTaskKind::GraphCandidate => {
-            let result = crate::graph_candidate::process_graph_candidate_task(task).await?;
+            let result = crate::graph_candidate::process_graph_candidate_task(conn, task).await?;
             Ok(graph_candidate_task_outcome(result))
         }
         _ => Ok(ExtractionTaskOutcome::Deferred(format!(

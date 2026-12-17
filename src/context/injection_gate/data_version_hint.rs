@@ -6,6 +6,7 @@ use std::path::Path;
 use super::super::invocation::ContextInvocation;
 use super::super::policy::{ContextPolicy, SectionKind};
 use super::super::render::RENDER_CONTRACT_VERSION;
+use super::super::render_inputs::SectionRows;
 use super::super::types::ContextRequest;
 
 const SUMMARY_VERSION_SCAN_LIMIT: i64 = 200;
@@ -14,11 +15,12 @@ const COMMIT_VERSION_SCAN_LIMIT: i64 = 200;
 const FACT_VERSION_SCAN_LIMIT: i64 = 500;
 const DATA_VERSION_HINT_SCHEMA: &str = "v3";
 
-pub(in crate::context) fn compute_data_version_hint(
+pub(in crate::context) fn compute_data_version_hint<'a>(
     conn: &rusqlite::Connection,
     request: &ContextRequest,
     invocation: &ContextInvocation,
     policy: &ContextPolicy,
+    rows: impl FnOnce() -> &'a SectionRows,
 ) -> Result<String> {
     let mut version = DataVersionHintBuilder::new();
     version.push("version", DATA_VERSION_HINT_SCHEMA);
@@ -60,8 +62,9 @@ pub(in crate::context) fn compute_data_version_hint(
     push_memory_signal(conn, request, now, policy, &mut version)?;
     push_memory_state_key_signal(conn, &request.project, &mut version)?;
     push_memory_fact_signal(conn, &request.project, &mut version)?;
-    push_lesson_signal(conn, request, policy, now, &mut version)?;
-    push_preference_signal(conn, &request.project, policy, &mut version)?;
+    let rows = rows();
+    push_lesson_signal(rows, policy, now, &mut version)?;
+    push_preference_signal(rows, &mut version)?;
     push_session_signal(conn, &request.project, &mut version)?;
     push_workstream_signal(conn, &request.project, policy, &mut version)?;
 
@@ -372,19 +375,18 @@ fn push_memory_fact_signal(
 }
 
 fn push_lesson_signal(
-    conn: &rusqlite::Connection,
-    request: &ContextRequest,
+    rows: &SectionRows,
     policy: &ContextPolicy,
     now: i64,
     version: &mut DataVersionHintBuilder,
 ) -> Result<()> {
-    let lessons = crate::memory::lesson::list_lessons_for_context(
-        conn,
-        &request.project,
-        request.current_branch.as_deref(),
-        policy.section_item_limit(SectionKind::Lessons, policy.limits.lesson_limit) as i64,
-    )?;
-    for lesson in &lessons {
+    let lessons = rows
+        .lessons
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    let limit = policy.lesson_hint_limit();
+    let lessons = &lessons[..limit.min(lessons.len())];
+    for lesson in lessons {
         push_memory(version, "lesson", &lesson.memory);
         version.push_row(
             "lesson_meta",
@@ -408,18 +410,12 @@ fn push_lesson_signal(
     Ok(())
 }
 
-fn push_preference_signal(
-    conn: &rusqlite::Connection,
-    project: &str,
-    policy: &ContextPolicy,
-    version: &mut DataVersionHintBuilder,
-) -> Result<()> {
-    let project_preferences = crate::memory::preference::query_project_preferences(
-        conn,
-        project,
-        policy.limits.preference_project_limit,
-    )?;
-    for memory in &project_preferences {
+fn push_preference_signal(rows: &SectionRows, version: &mut DataVersionHintBuilder) -> Result<()> {
+    let (project_preferences, global_preferences) = rows
+        .preferences
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    for memory in project_preferences {
         push_memory(version, "preference_project", memory);
     }
     version.push(
@@ -427,11 +423,7 @@ fn push_preference_signal(
         &project_preferences.len().to_string(),
     );
 
-    let global_preferences = crate::memory::preference::query_global_preferences(
-        conn,
-        policy.limits.preference_global_limit,
-    )?;
-    for memory in &global_preferences {
+    for memory in global_preferences {
         push_memory(version, "preference_global", memory);
     }
     version.push(
@@ -446,10 +438,11 @@ fn push_session_signal(
     project: &str,
     version: &mut DataVersionHintBuilder,
 ) -> Result<()> {
-    let mut stmt = conn.prepare(
+    let candidates = crate::project_alias::project_candidate_ids_sql("session_summaries", "?1");
+    let mut stmt = conn.prepare(&format!(
         "SELECT id, created_at_epoch, request, completed
-         FROM session_summaries
-         WHERE request IS NOT NULL AND request != ''
+         FROM session_summaries NOT INDEXED
+         WHERE id IN ({candidates}) AND request IS NOT NULL AND request != ''
            AND COALESCE(poisoning_status, 'legacy_unscanned') != 'quarantined'
            AND (session_row_id IS NULL
                 OR request NOT LIKE 'Captured event range %..%'
@@ -462,7 +455,7 @@ fn push_session_signal(
                 OR (+owner_scope IS NULL AND project = ?1))
          ORDER BY created_at_epoch DESC
          LIMIT ?2",
-    )?;
+    ))?;
     let rows = stmt.query_map(
         rusqlite::params![project, SUMMARY_VERSION_SCAN_LIMIT],
         |row| {
@@ -598,8 +591,8 @@ fn memory_window_sql(
                 m.status, m.branch, m.scope, m.source_project, m.target_project,
                 m.owner_scope, m.owner_key, m.context_class, m.expires_at_epoch,
                 m.valid_from_epoch, m.valid_to_epoch, m.state_key_id, m.search_context
-         FROM memories m
-         WHERE +m.status = 'active'
+         FROM memories m NOT INDEXED
+         WHERE m.id IN ({candidates}) AND m.status = 'active'
            AND (m.expires_at_epoch IS NULL OR m.expires_at_epoch > ?2)
            AND (m.state_key_id IS NULL OR NOT EXISTS (
                 SELECT 1 FROM memory_state_keys sk
@@ -617,7 +610,8 @@ fn memory_window_sql(
          ORDER BY m.updated_at_epoch DESC, m.id DESC
          LIMIT ?{}",
         search_filter.unwrap_or(""),
-        limit_param_index
+        limit_param_index,
+        candidates = crate::project_alias::project_candidate_ids_sql("memories", "?1"),
     )
 }
 

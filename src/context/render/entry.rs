@@ -11,8 +11,33 @@ pub(super) fn generate_context_output_for_invocation(
     invocation: ContextInvocation,
     use_gate: bool,
 ) -> Result<String> {
-    let branch = crate::db::detect_git_branch(&invocation.cwd);
-    generate_with_connection(invocation, use_gate, branch, None)
+    let branch = start_branch_probe(&invocation, use_gate);
+    generate_with_connection(&invocation, use_gate, branch, None)
+}
+
+// Only the standalone hook overlaps Git with the independent storage open.
+// Always resolve the probe before rendering, including database-open errors.
+fn start_branch_probe(
+    invocation: &ContextInvocation,
+    use_gate: bool,
+) -> impl FnOnce() -> Option<String> + '_ {
+    let probe = if use_gate
+        && invocation.session_id.is_some()
+        && crate::runtime_config::hook_runtime_mode()
+    {
+        let cwd = invocation.cwd.clone();
+        std::thread::Builder::new()
+            .spawn(move || crate::db::detect_git_branch(&cwd))
+            .ok()
+    } else {
+        None
+    };
+    move || match probe {
+        Some(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        None => crate::db::detect_git_branch(&invocation.cwd),
+    }
 }
 
 pub fn generate_context(

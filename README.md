@@ -131,6 +131,25 @@ writers invalidate cached results. Each session still runs its own injection
 gate and records its own audit. If the helper is unavailable, the hook runs
 in the calling process.
 
+On macOS, a new helper or an in-process SessionStart can use recorded disk
+locations to read encrypted pages ahead of time. These optional `context-pages-*` files follow the
+database encryption policy. They contain no memory text or rendered context.
+Every result still comes from the current database. The first visit to a
+project may take longer while remem learns which pages it uses.
+
+When a worker is writing, hooks retry the lock frequently to catch short
+gaps between transactions. A lock conflict can still delay a hook by up to
+five seconds before SQLite reports the busy error.
+
+Committed hook writes can remain in `remem.db-wal` after the last hook exits.
+The Unix SessionStart helper checkpoints its own connection after replying.
+On macOS, the helper and the background process for short-lived hooks wait
+for a pause in writes or 65,536 pending frames before attempting a passive
+checkpoint. Long-running readers can
+delay writeback. Keep the database and its sidecars together. Use
+`remem admin backup` for a consistent backup. Copying the main file alone
+can miss recent commits.
+
 Repository contributors can verify duplicate SessionStart suppression with the
 [isolated executable smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh).
 
@@ -241,6 +260,35 @@ Explicit search is an inspection and recovery surface, so it may return
 labeled `legacy_unverified` memories; default SessionStart and CurrentTruth
 exclude those rows and record the reason.
 
+The worker also consolidates the memory full-text index incrementally.
+It starts a merge when it schedules daily cleanup and advances it at most
+once per minute in the daemon. A one-shot worker takes at most one step.
+SQLite retains merge progress between runs. Hooks never run this maintenance.
+
+When a tool or Stop event cannot be saved, the hook writes a protected
+spill record. The next `remem worker --once` or running daemon recovers up
+to eight records from each queue per pass. The daemon checks every minute.
+After five failed attempts the worker logs the error and keeps the record in
+`capture-spill.dead.jsonl` or `summary-hook-spill.dead.jsonl` in the data
+directory. Malformed records go there immediately.
+
+`remem status --json` reports pending extraction by task kind under
+`capture_pipeline.extract_pending_by_kind`. A retry can also be ready to run.
+The oldest task's creation time can predate its most recent coalesced event.
+
+To inspect older dropped context candidates, run
+`remem cleanup --dry-run --audit-retention --json`. This optional read-only
+scan counts rows older than the context gate retention window (30 days by
+default) and identifies references from usage, feedback or retained bundles.
+It can take time on large databases. It never deletes audit records.
+
+When inspecting `context_injection_items`, use `injection_run_id` to group
+one invocation. SessionStart and UserPromptSubmit retain their existing
+session and event keys. The audit breakdown in
+`remem doctor --json` reads the full item history in a single pass.
+Checks in the same doctor report share one set of system counters. Each
+new report queries the database again.
+
 Malformed generated extraction responses retry with the existing bounded
 backoff while keeping the same source evidence. Invalid stored evidence still
 requires repair; exhausted model attempts preserve raw capture and replay
@@ -259,7 +307,13 @@ unfinished members again if the attempt fails.
 
 Workers persist fair queue and stage/project claim order, so continuing capture
 in a busy project leaves room for downstream extraction and durable jobs across
-once-worker restarts. The existing once-worker admission budget still applies.
+once-worker restarts. A `worker --once` run admits up to four potential AI work
+items and stops admitting new work after 180 seconds. It can also check up to
+eight graph tasks blocked on memory extraction or human review, then continue
+with other stages and jobs. Waiting tasks retain their retry allowance and
+become eligible for another check after five minutes. Each Dream cluster
+uses one work item. The worker saves each decision and keeps the job pending
+until the remaining clusters have had their turn.
 
 Generated memory is treated as untrusted until it passes source-support,
 secret, instruction-pattern, scope, and lifecycle checks. Unsafe content is
