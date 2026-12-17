@@ -1,5 +1,63 @@
 # Bounded hook work
 
+## SessionStart storage
+
+Use SQLite's connection-scoped NO_CKPT_ON_CLOSE on gated SessionStart and
+live hook connections. Keep encrypted WAL commits, synchronous mode and
+automatic checkpointing. Ordinary connections retain normal close behavior.
+On hook open, inspect uncheckpointed frames with wal_checkpoint(NOOP).
+At 128 or more outstanding frames, request one nonblocking PASSIVE checkpoint
+from the same executable after the hook has released its connections and
+before the normal 1,000-frame threshold. Isolate all standard streams.
+Throttle launches per database. No migration, AI work or capture runs in the
+helper. On macOS the first write to a cloned file can block unrelated file
+opens. Keep the WAL index available between closely spaced commands by
+leaving one idle helper connection open without a read transaction. Wait for
+750 ms without WAL changes, capped at 30 seconds per launch. Only the
+background child waits.
+When an exclusive helper lock is already held, allow that macOS hook
+connection up to 16,384 frames (64 MiB at 4 KiB per page, plus headers)
+before automatic checkpointing. Keep the normal 1,000-frame threshold
+without an active helper. Both thresholds trigger passive maintenance,
+not a file size limit when a reader pins the WAL.
+Contention and launch failures leave normal SQLite recovery in place.
+Test visibility from a fresh connection and an explicit checkpoint. Measure
+first access separately from repeated starts, including the checkpoint
+threshold and subsequent prompts.
+
+For macOS context processes only, observe page numbers through SQLite's
+PCACHE2 interface. Delegate every page request to SQLite unchanged. Record
+only bounded page positions from full reads. Use bounded, encrypted hint
+files in the existing data directory. Run the Git branch probe alongside
+OS read-ahead and database open. Dispatch read-ahead without joining it on
+the query path and stop requesting ranges after 50 ms. Keep one reference
+to the advisory descriptor until the SQLite connections close. Closing a
+second descriptor earlier could release the process's Unix file locks.
+Join the branch probe before rendering a result or error. No page
+contents, rendered output or freshness decisions are cached. Positions can
+become irrelevant after database writes or a checkpoint. Keep an existing
+hint while at least 99% of both block sets overlap. Atomically replace a
+changed hint without a durability sync. Losing this disposable file on a
+crash costs a cold read. Keep normal file and directory syncs for durable
+state. Discard unusable hints, and let ordinary
+SQLCipher reads determine every result. Test a fresh
+file with and without prior access history, a database edit, a strict repeat,
+and malformed hints. Keep advisory work out of unrelated binaries and tests.
+
+For a full macOS hook render without a precomputed gate version, compute
+the v3 fingerprint on a scoped read-only connection alongside retrieval.
+Use the same lesson and preference rows in both operations. Collect both
+sets of page offsets. Compare the primary connection's SQLite data_version
+and total_changes before loading those rows and after both reads finish.
+On an intervening write, omit the fingerprint so the next strict request
+renders again. Never reuse the secondary connection for rendering, writing
+or acknowledgement. A strict precheck with a stored version stays serial.
+
+Build the main crate and bundled SQLite for throughput while preserving
+the size profile for other dependencies. Compare release sizes and alternate
+the binaries on identical encrypted snapshots. Require matching output,
+candidate order and gate decisions.
+
 ## Recovery
 
 Observe (including Cursor) and Stop only handle the live input. The CLI binds

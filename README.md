@@ -123,6 +123,16 @@ MCP registration, worker, and common install-path drift.
 Its diagnostics do not create the data directory or write or rotate log files;
 findings and stderr warnings remain visible, and existing log health is inspected.
 
+On macOS, SessionStart can reuse a list of disk locations to read encrypted
+pages ahead of time. These optional `context-pages-*` files follow the
+database encryption policy. They contain no memory text or rendered context.
+Every result still comes from the current database. The first visit to a
+project may take longer while remem learns which pages it uses.
+
+Committed hook writes can remain in `remem.db-wal` after the last hook exits.
+Keep the database and its sidecars together. Use `remem admin backup` for a
+consistent backup instead of copying the main file alone.
+
 Repository contributors can verify duplicate SessionStart suppression with the
 [isolated executable smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh).
 
@@ -284,7 +294,9 @@ once-worker restarts. A `worker --once` run admits up to four potential AI work
 items and stops admitting new work after 180 seconds. It can also check up to
 eight graph tasks blocked on memory extraction or human review, then continue
 with other stages and jobs. Waiting tasks retain their retry allowance and
-become eligible for another check after five minutes.
+become eligible for another check after five minutes. Each Dream cluster
+uses one work item. The worker saves each decision and keeps the job pending
+until the remaining clusters have had their turn.
 
 Generated memory is treated as untrusted until it passes source-support,
 secret, instruction-pattern, scope, and lifecycle checks. Unsafe content is

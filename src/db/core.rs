@@ -153,6 +153,9 @@ pub fn open_db_for_hook() -> Result<Connection> {
     let conn = open_db_without_vector_maintenance().context(
         "hook database open requires an existing current schema without drift; run `remem install` outside the hook path",
     )?;
+    if crate::hook_runtime::hook_runtime_mode() {
+        super::hook_wal::prepare(&conn);
+    }
     Ok(conn)
 }
 

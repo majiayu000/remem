@@ -7,6 +7,31 @@ use crate::context::invocation::{
     ContextCliOptions, ContextInvocation,
 };
 
+// Only the standalone hook overlaps Git with the independent storage open.
+// Always resolve the probe before rendering, including database-open errors.
+pub(super) fn start_branch_probe(
+    invocation: &ContextInvocation,
+    use_gate: bool,
+) -> impl FnOnce() -> Option<String> + '_ {
+    let probe = if use_gate
+        && invocation.session_id.is_some()
+        && crate::hook_runtime::hook_runtime_mode()
+    {
+        let cwd = invocation.cwd.clone();
+        std::thread::Builder::new()
+            .spawn(move || crate::db::detect_git_branch(&cwd))
+            .ok()
+    } else {
+        None
+    };
+    move || match probe {
+        Some(handle) => handle
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        None => crate::db::detect_git_branch(&invocation.cwd),
+    }
+}
+
 pub fn generate_context(
     cwd: &str,
     session_id: Option<&str>,

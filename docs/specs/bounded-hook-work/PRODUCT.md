@@ -9,6 +9,20 @@ current-truth checks, provenance and attribution.
 
 ## Acceptance
 
+- Measure first output, complete output and process exit for a fresh
+  SessionStart, including the last connection closing on an encrypted copy.
+  Target 200 ms at p95 without omitting eligible context or acknowledgement
+  of committed capture and audit writes. A later process must see these
+  writes even if the main database file has not yet been checkpointed.
+- The next prompt and capture must not be forced to checkpoint that WAL
+  on close. Local maintenance must not schedule extraction or contact a
+  model. A slow reader must not cause a process launch per event.
+- Avoid starting a main-file write in the middle of a short burst of macOS
+  hook calls. Continuous traffic must not postpone maintenance indefinitely.
+- A repeat visit to a project may advise the OS to prefetch encrypted
+  ranges. Start retrieval without waiting for advisory reads to finish.
+  Run normal SQL, ranking, poisoning checks, expiration checks and
+  versioning even with an out-of-date, corrupt or missing read hint.
 - A new event is recorded or durably spilled on its own merits. A backlog,
   missing historical transcript, or corrupt spill cannot block the live hook.
   Writing a diagnostic must not enumerate all historical spill files.

@@ -3,6 +3,8 @@ use std::time::Instant;
 use anyhow::Result;
 use rusqlite::Connection;
 
+use super::injection_gate::compute_data_version_hint;
+use super::invocation::ContextInvocation;
 use super::policy::ContextPolicy;
 use super::query::load_context_data_with_lessons;
 use super::types::{ContextLoadError, ContextRequest, LoadedContext};
@@ -10,6 +12,7 @@ use crate::memory::{
     lesson::{list_lessons_for_context, LessonMemory},
     preference, Memory,
 };
+use crate::perf::PhaseTiming;
 
 /// Ordered SQL results before current-truth, topic or poisoning filters.
 /// A strict precheck may have read only the leading lessons.
@@ -20,6 +23,15 @@ pub(super) struct SectionRows {
 }
 
 impl SectionRows {
+    #[cfg(target_os = "macos")]
+    fn copy_for_hint(&self) -> Option<Self> {
+        Some(Self {
+            lessons: Ok(self.lessons.as_ref().ok()?.clone()),
+            preferences: Ok(self.preferences.as_ref().ok()?.clone()),
+            lesson_limit: self.lesson_limit,
+        })
+    }
+
     pub(super) fn for_render(
         conn: &Connection,
         request: &ContextRequest,
@@ -65,6 +77,99 @@ pub(in crate::context) struct ContextRenderInputs {
     pub(in crate::context) preference_details: preference::PreferenceRenderDetails,
     pub(in crate::context) load_timing: crate::perf::PhaseTiming,
     pub(in crate::context) preference_timing: crate::perf::PhaseTiming,
+}
+
+#[cfg(target_os = "macos")]
+fn change_marker(conn: &Connection) -> rusqlite::Result<(i64, u64)> {
+    // data_version only detects commits from other connections. Compare it
+    // on the same handle and include local writes from the render itself.
+    let version = conn.query_row("PRAGMA main.data_version", [], |r| r.get(0))?;
+    Ok((version, conn.total_changes()))
+}
+
+pub(super) fn load_gated_render_inputs(
+    conn: &Connection,
+    request: &ContextRequest,
+    invocation: &ContextInvocation,
+    debug: bool,
+    policy: &ContextPolicy,
+    prechecked: Option<(SectionRows, Option<String>)>,
+) -> (ContextRenderInputs, Option<String>, PhaseTiming) {
+    let start = Instant::now();
+    let elapsed = || PhaseTiming::elapsed("section_rows_and_version", start);
+    let load = |rows| load_context_render_inputs_with_rows(conn, request, debug, policy, rows);
+    if let Some((rows, version)) = prechecked {
+        let timing = elapsed();
+        return (load(rows), version, timing);
+    }
+    let log_skip = |error: &anyhow::Error| {
+        crate::log::warn(
+            "context-gate",
+            &format!("render_data_version_skip error={error}"),
+        );
+    };
+    #[cfg(target_os = "macos")]
+    let before = if crate::hook_runtime::hook_runtime_mode() && request.session_id.is_some() {
+        change_marker(conn).ok()
+    } else {
+        None
+    };
+    let rows = SectionRows::for_render(conn, request, policy);
+    let fingerprint = |db: &Connection, sample: &SectionRows| {
+        compute_data_version_hint(db, request, invocation, policy, sample)
+    };
+    #[cfg(target_os = "macos")]
+    if let Some((before, sample)) = before.zip(rows.copy_for_hint()) {
+        return std::thread::scope(|scope| {
+            let reader = std::thread::Builder::new().spawn_scoped(scope, || {
+                crate::db::context_pages::collect_reader(|| {
+                    let result = crate::db::open_db_read_only_current()
+                        .and_then(|db| fingerprint(&db, &sample));
+                    (result, elapsed())
+                })
+            });
+            let Ok(reader) = reader else {
+                let version = fingerprint(conn, &rows).inspect_err(log_skip).ok();
+                let timing = elapsed();
+                return (load(rows), version, timing);
+            };
+            let inputs = load(rows);
+            let ((result, timing), blocks) = reader
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+            crate::db::context_pages::include_reader(blocks);
+            // A concurrent commit can make two valid reads describe different
+            // database states. Never let that hint suppress the next render.
+            let version = result
+                .inspect_err(log_skip)
+                .ok()
+                .filter(|_| change_marker(conn).ok() == Some(before));
+            (inputs, version, timing)
+        });
+    }
+    let version = fingerprint(conn, &rows).inspect_err(log_skip).ok();
+    let timing = elapsed();
+    (load(rows), version, timing)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn render_marker_detects_both_connections_without_confusing_reads_with_writes() -> Result<()> {
+    let _dir = crate::db::test_support::ScopedTestDataDir::new_offline("render-marker");
+    let main = crate::db::open_db()?;
+    let writer = crate::db::open_db_without_vector_maintenance()?;
+    main.execute_batch("CREATE TABLE version_fixture(id INTEGER PRIMARY KEY)")?;
+    let initial = change_marker(&main)?;
+    let other = crate::db::open_db_read_only_current()?;
+    other.execute_batch("SELECT * FROM version_fixture")?;
+    assert_eq!(initial, change_marker(&main)?);
+    writer.execute("INSERT INTO version_fixture VALUES (1)", [])?;
+    let next = change_marker(&main)?;
+    assert_ne!(initial.0, next.0);
+    assert_eq!(initial.1, next.1);
+    main.execute("INSERT INTO version_fixture VALUES (2)", [])?;
+    assert_ne!(next.1, change_marker(&main)?.1);
+    Ok(())
 }
 
 pub(in crate::context) fn load_context_render_inputs(

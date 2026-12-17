@@ -9,6 +9,9 @@
 
 ### Changed
 
+- Keep SessionStart and capture commits in the WAL and checkpoint them in the background. On macOS, prefetch encrypted pages used by earlier sessions.
+- Let once workers pass bounded graph dependency checks without using slots reserved for ready work.
+- Count each Dream cluster against the once worker's four-item budget and resume unfinished jobs on the next claim.
 - Recover earlier tool and Stop spills in bounded background batches. The worker backs off failed records and keeps exhausted retries in the protected dead-letter queue.
 - Bound log rotation checks so logging a live hook no longer walks an entire directory of old spill files.
 - Narrow project context and duplicate-injection reads while preserving scope, ordering, and audit evidence.

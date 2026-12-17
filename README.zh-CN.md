@@ -94,6 +94,13 @@ Claude Code 或 Codex 安装正常时，remem 会在 SessionStart 注入相关�
 并提供紧凑的可选记忆候选。`remem doctor` 会检查 schema、加密密钥、数据库、
 hooks、MCP 注册、worker 和常见的安装路径漂移。
 
+在 macOS 上，SessionStart 会根据上次访问的位置预读磁盘页。
+`context-pages-*` 文件沿用数据库的加密策略，只保存项目摘要和磁盘位置。
+首次访问项目可能稍慢。每次检索和审核仍以当前数据库为准。
+
+hook 退出后，已提交的记录可能仍在 `remem.db-wal` 中。保留数据库及其附属文件，
+用 `remem admin backup` 生成一致的备份。只复制主库可能漏掉刚提交的记录。
+
 仓库贡献者可运行[隔离的可执行 smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh)，
 验证重复 SessionStart 注入抑制。
 
@@ -167,6 +174,12 @@ hooks 完成可靠捕获或入队后就会返回。后台 worker 负责提炼、
 存储和治理模型，但各自应用不同的 eligibility policy。显式检索是检查与恢复
 surface，因此可能返回带 `legacy_unverified` 标签的 memory；默认 SessionStart 与
 CurrentTruth 会隔离这些记录，并留下原因。
+
+`remem worker --once` 每次最多接收 4 个可能使用模型的工作项，在 180 秒后停止
+接收新工作。它还能额外检查最多 8 个等待记忆提取或人工审核的图谱任务，随后继续
+处理其他阶段和队列。等待中的任务保留重试次数，5 分钟后可再次检查。
+Dream 每处理一组记忆占用一个名额。每组的处理决定单独保存，剩余组留在原任务中，
+下一次运行可以接着处理。
 
 worker 安排每日清理时，会开始分批合并记忆全文索引。常驻 worker 每分钟
 最多推进一次，单次运行的 worker 最多推进一步。SQLite 保留合并进度，

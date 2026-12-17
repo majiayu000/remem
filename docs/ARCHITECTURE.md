@@ -110,6 +110,26 @@ The host boundary is capability-specific:
 | Tool-event capture | Installed PostToolUse hooks | Legacy Bash observe is opt-in | Runtime exists; no hook is installed by the v1 profile |
 | Compiled Bash rules | Optional PreToolUse warn/block | Unsupported | Unsupported |
 
+Gated SessionStart and live capture connections leave committed records in
+the WAL on close. After a hook sees at least 128 outstanding frames, the same
+executable can perform a passive checkpoint in a separate process. An exclusive
+file lock and a one-second launch interval bound maintenance. On macOS the
+helper holds an idle connection for at most 30 seconds while waiting for a
+pause in WAL writes. A hook that observes the exclusive helper lock can defer the
+automatic checkpoint until 16,384 frames on its own connection. With no
+helper, the normal 1,000-frame trigger applies. Durability settings stay
+unchanged. The helper runs no capture, migration or extraction work.
+
+On macOS, standalone context processes observe SQLite page numbers and use up
+to 64 encrypted hint files in the data directory. Each hint covers at most
+96 MiB of the main database. The Git probe and database reads can overlap
+advisory I/O. New read-ahead requests stop after 50 ms. The hook holds the
+advisory file handle until SQLite closes. Missing, obsolete and
+unreadable hints cannot supply data or bypass visibility, ranking or auditing.
+On a new gated macOS render, a read-only connection can compute the gate
+fingerprint while the main connection retrieves the context. An intervening
+write invalidates the fingerprint. Strict repeat checks stay serial.
+
 Bounded Graph retrieval, deterministic eval gates, and the default-built
 `local-onnx` provider are production surfaces. Their conditional callers do not
 make them experimental; any future default change still passes the default-on
@@ -371,15 +391,20 @@ Stop hook fires
 ```
 
 A once worker shares a process-local budget of four potential AI work items
-across extraction tasks, Compress/Dream jobs, and retrieval enrichment, and
+across extraction tasks, Compress jobs, Dream clusters and retrieval enrichment, and
 stops admitting new work after 180 seconds. The budget is checked between
 items. An already-running provider call keeps its surface-specific timeout.
 Only graph dependency waits rescheduled before generation are counted
-separately. After eight waits, the remaining claims in this once run skip
+separately. During a once worker's extraction turn, a wait leaves room for
+another extraction claim before switching queues. After eight waits, the
+remaining claims in this once run skip
 the graph stage. Rechecks retain their five-minute timer and take their
 place in the group by time eligible. Remaining graph work hidden by the cap
 keeps this run out of idle enrichment. A genuinely idle queue can still
-admit enrichment under the shared budget.
+admit enrichment under the shared budget. A once worker processes a single
+Dream cluster per claim, preferring untried clusters over previous failures.
+If more remain, the current lease owner returns the same job to pending.
+The next claim consults the persisted decisions again.
 Daemon workers remain long-running, with the retrieval-enrichment interval
 providing the background rate limit.
 

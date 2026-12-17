@@ -9,23 +9,19 @@ pub(super) fn open_context_connection_or_error(
     request: &ContextRequest,
     policy: &ContextPolicy,
 ) -> std::result::Result<rusqlite::Connection, Box<RenderedContext>> {
-    match crate::db::open_db_without_vector_maintenance() {
-        Ok(conn) => Ok(conn),
-        Err(error) => {
-            crate::log::error(
-                "context",
-                &format!("db open failed for project={}: {}", request.project, error),
-            );
-            Err(Box::new(render_context_open_error(request, policy, error)))
-        }
-    }
+    crate::db::open_db_without_vector_maintenance()
+        .map_err(|error| Box::new(render_context_open_error(request, policy, error)))
 }
 
-fn render_context_open_error(
+pub(super) fn render_context_open_error(
     request: &ContextRequest,
     policy: &ContextPolicy,
     error: anyhow::Error,
 ) -> RenderedContext {
+    crate::log::error(
+        "context",
+        &format!("db open failed for project={}: {}", request.project, error),
+    );
     let mut output = super::super::render_error::context_error_output(
         request,
         &[ContextLoadError::new(

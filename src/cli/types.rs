@@ -86,6 +86,8 @@ macro_rules! define_commands {
 
 define_commands! {
     Host: HostCommands {
+        #[command(hide = true)]
+        CheckpointWal,
         /// Render SessionStart memory context for the current project.
         #[command(
             after_help = "Environment variables:\n  REMEM_CONTEXT_HOST: legacy host fallback when --host is omitted.\n  REMEM_CONTEXT_GATE: legacy gate fallback when neither --gate nor host config sets context_gate.\n  REMEM_CONTEXT_GATE_HOSTS: comma-separated hosts that use duplicate-injection gating.\n  REMEM_CONTEXT_SUPPRESS_SOURCES: hook sources suppressed when the context hash is unchanged.\n  REMEM_CONTEXT_DEBUG=1: include context rendering and gate diagnostics."

@@ -182,7 +182,7 @@ fn claude_hook_warning_survives_context_gate_suppression() -> anyhow::Result<()>
 }
 
 #[test]
-fn strict_context_pipeline_opens_one_database_connection() -> anyhow::Result<()> {
+fn strict_library_context_pipeline_opens_one_database_connection() -> anyhow::Result<()> {
     let data_dir = crate::db::test_support::ScopedTestDataDir::new("context-single-db-open");
     let setup = crate::db::test_support::runtime_connection()?;
     drop(setup);
@@ -202,6 +202,34 @@ fn strict_context_pipeline_opens_one_database_connection() -> anyhow::Result<()>
             .as_deref()
             .is_some_and(|value| !value.is_empty()),
         "first strict render should store a reusable data_version"
+    );
+    Ok(())
+}
+
+#[test]
+fn session_start_commits_gate_before_last_close_without_forcing_a_checkpoint() -> anyhow::Result<()>
+{
+    let dir = crate::db::test_support::ScopedTestDataDir::new_offline("context-start-wal");
+    drop(crate::db::test_support::runtime_connection()?);
+    let cwd = dir.path.to_string_lossy().to_string();
+    let session = "last-close";
+    let invocation = strict_invocation(&cwd, &dir.path.join("transcript.jsonl"), session);
+    generate_context_for_test(invocation, true)?;
+    let wal = dir.db_path().with_extension("db-wal");
+    assert!(
+        wal.metadata().is_ok_and(|m| m.len() > 32),
+        "expected a committed WAL"
+    );
+    let conn = crate::db::test_support::runtime_connection()?;
+    let row = gate_row(&conn, session)?;
+    assert!(row.1.is_some());
+    assert!(!conn.db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE)?);
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    assert_eq!(busy, 0);
+    drop(conn);
+    assert_eq!(
+        row,
+        gate_row(&crate::db::test_support::runtime_connection()?, session)?
     );
     Ok(())
 }

@@ -10,15 +10,14 @@ use super::format::char_len;
 use super::hook_warning::{append_hook_integrity_warning, claude_hook_integrity_warning};
 use super::host::resolve_profile;
 use super::injection_gate::{
-    apply_context_gate_with_data_version_and_boundaries, compute_data_version_hint,
-    pre_render_context_gate, ContextGateAction, ContextGateDecision, ContextGatePrecheck,
+    apply_context_gate_with_data_version_and_boundaries, pre_render_context_gate,
+    ContextGateAction, ContextGateDecision, ContextGatePrecheck,
 };
 use super::invocation::ContextInvocation;
 use super::policy::{ContextPolicy, SectionKind};
 use super::relevance::{build_sessionstart_relevance_plan, candidates_for_loaded, selected_inputs};
 use super::render_inputs::{
-    load_context_render_inputs, load_context_render_inputs_with_rows, ContextRenderInputs,
-    SectionRows,
+    load_context_render_inputs, load_gated_render_inputs, ContextRenderInputs,
 };
 use super::sections::{
     empty_state_output, render_core_memory_with_limits_and_staleness,
@@ -78,21 +77,40 @@ pub(super) fn generate_context_output_for_invocation(
 ) -> Result<String> {
     let timer = crate::log::Timer::start("context", &format!("cwd={}", invocation.cwd));
     let debug_enabled = invocation.debug || context_debug_enabled();
+    let policy = resolve_profile(invocation.host).default_policy()?;
+    let branch = entry::start_branch_probe(&invocation, use_gate);
+    let hook_integrity_warning = claude_hook_integrity_warning(&invocation);
+    let session_start = use_gate && invocation.session_id.is_some();
+    #[cfg(target_os = "macos")]
+    // Declared before the database so its advisory fd is dropped after SQLite.
+    let mut page_hint = if session_start {
+        let start = Instant::now();
+        db::context_pages::begin(&invocation.project)
+            .map(|hint| (hint, crate::perf::PhaseTiming::elapsed("read_ahead", start)))
+    } else {
+        None
+    };
+    let db_open_start = Instant::now();
+    let opened = db::open_db_without_vector_maintenance();
+    if let Ok(conn) = &opened {
+        if session_start {
+            db::hook_wal::prepare(conn);
+        }
+    }
+    let db_open_timing = crate::perf::PhaseTiming::elapsed("db_open", db_open_start);
     let request = ContextRequest {
         cwd: invocation.cwd.clone(),
         project: invocation.project.clone(),
         session_id: invocation.session_id.clone(),
         hook_source: invocation.source.clone(),
-        current_branch: db::detect_git_branch(&invocation.cwd),
+        current_branch: branch(),
         host: invocation.host,
         use_colors: invocation.use_colors,
     };
-    let policy = resolve_profile(request.host).default_policy()?;
-    let hook_integrity_warning = claude_hook_integrity_warning(&invocation);
-    let db_open_start = Instant::now();
-    let conn = match open_error::open_context_connection_or_error(&request, &policy) {
+    let conn = match opened {
         Ok(conn) => conn,
-        Err(rendered) => {
+        Err(error) => {
+            let rendered = open_error::render_context_open_error(&request, &policy, error);
             // GH-823 B-005: Cursor never receives a fallback/half-rendered
             // context body; failure means empty stdout plus an error log.
             if invocation.host == super::host::HostKind::Cursor {
@@ -102,7 +120,6 @@ pub(super) fn generate_context_output_for_invocation(
                 );
                 anyhow::bail!("cursor context generation failed (database open)");
             }
-            let rendered = *rendered;
             let mut decision = if use_gate {
                 ContextGateDecision {
                     output: rendered.output,
@@ -146,7 +163,6 @@ pub(super) fn generate_context_output_for_invocation(
             return Ok(stdout);
         }
     };
-    let db_open_timing = crate::perf::PhaseTiming::elapsed("db_open", db_open_start);
     audit_persistence::cleanup_persisted_bundle_audits(&conn);
     let (mut decision, mut stats, precheck, audit_items, context_bundle) = if use_gate {
         let precheck_start = Instant::now();
@@ -159,26 +175,14 @@ pub(super) fn generate_context_output_for_invocation(
             stats.timings.push(precheck_timing);
             (decision, stats, precheck.precheck, Vec::new(), None)
         } else {
-            let hint_start = Instant::now();
-            let (rows, data_version) = if let Some(rows) = precheck.rows {
-                (rows, precheck.data_version)
-            } else {
-                let rows = SectionRows::for_render(&conn, &request, &policy);
-                let version =
-                    compute_data_version_hint(&conn, &request, &invocation, &policy, &rows)
-                        .inspect_err(|error| {
-                            crate::log::warn(
-                                "context-gate",
-                                &format!("render_data_version_skip error={error}"),
-                            )
-                        })
-                        .ok();
-                (rows, version)
-            };
-            let hint_timing =
-                crate::perf::PhaseTiming::elapsed("section_rows_and_version", hint_start);
-            let inputs =
-                load_context_render_inputs_with_rows(&conn, &request, debug_enabled, &policy, rows);
+            let (inputs, data_version, hint_timing) = load_gated_render_inputs(
+                &conn,
+                &request,
+                &invocation,
+                debug_enabled,
+                &policy,
+                precheck.rows.map(|rows| (rows, precheck.data_version)),
+            );
             let rendered = render_context_output_from_inputs(
                 &conn,
                 &request,
@@ -283,6 +287,15 @@ pub(super) fn generate_context_output_for_invocation(
             "audit_write",
             audit_write_start,
         ));
+    }
+    #[cfg(target_os = "macos")]
+    if let Some((hint, timing)) = &mut page_hint {
+        stats.timings.insert(0, timing.clone());
+        if precheck != ContextGatePrecheck::Hit && decision.action != ContextGateAction::FailOpen {
+            let start = Instant::now();
+            hint.record(&conn);
+            crate::perf::push_elapsed(&mut stats.timings, "read_hint", start);
+        }
     }
     let stdout = context_stdout_for_invocation(&decision.output, &invocation)?;
     log_context_timer(timer, &request, &decision, &stats, precheck);
