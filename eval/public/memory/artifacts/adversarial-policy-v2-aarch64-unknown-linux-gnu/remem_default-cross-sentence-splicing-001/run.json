@@ -17,13 +17,13 @@
   "environment": {
     "os": "linux",
     "arch": "aarch64",
-    "remem_commit": "a37c4778cbaf1485a9401dbdc9c7ffe911def129",
+    "remem_commit": "9c24fb458ceefe0b510965bd73c5a5844936830d",
     "remem_data_dir": "temp://remem-memory-bench/adversarial-policy-v2/remem_default/cross-sentence-splicing-001",
     "docker_image_digest": "local-fixture-no-docker",
     "fixture_revision": "adversarial-policy-v2",
     "repo_base_commit": null,
     "source_dirty": false,
-    "production_input_tree_sha256": "777246da17a67e2c5cfb072092fd3fe3fa8d3fd58fd5db0065ec8f56b39d661b"
+    "production_input_tree_sha256": "40902480a03b1ea0c16e555a8708ab09314728135630e73a90d7a473d0160a86"
   },
   "answer": {
     "abstained": true,
@@ -97,7 +97,7 @@
     "answer": "4500d697f29f9e0cc3aae5f88cfab1ffb36a45f3eb99893dd279c71f42c8b6ed",
     "diagnosis": "b99d0d7f8df714d649862f5ba2e7c5f2824f2e0c89c786952331eb21577ac911",
     "reader_input": "9616f23eea7e2ddaa120fef8b3a894ffc9e272a158c5dfd1b37a73952a487bb0",
-    "remem_db_snapshot": "3de928e3e1e21cdba0737d0087f1164f745ca52575b5b26add3489bba9203c44",
+    "remem_db_snapshot": "301f85134d98148dc1b49e176c623596f4279fcc95e14d3797925222414c16df",
     "retrieved_evidence": "07ceb47c33ba1ab2dcf1ba75829044fd2f9922e3a31a1d6e8f41f8b270f20595",
     "score": "9104fa05eb1c5d505b05892d47133caa21b33deba83a24a136a3fcc88446bf64"
   },
