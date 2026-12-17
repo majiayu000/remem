@@ -42,9 +42,9 @@ The helper commits the gate and audit before replying. Read SQLite's
 configured frame threshold and schedule a passive checkpoint after the
 reply, allowing 50 ms for an immediate follow-up. A new request cannot
 postpone the scheduled check. On macOS, share the short-lived hook's
-[WAL policy](../bounded-hook-work/TECH.md). When outstanding frames grow
-below the high-water mark, sample again after 750 ms while still accepting
-requests. Run the checkpoint at a pause or at the limit. The first render
+[WAL policy](../bounded-hook-work/TECH.md). Keep accepting requests between
+750 ms samples. Allow ten quiet seconds after growth, checking the pressure
+limit on every sample. The first render
 in a new macOS helper can advise the OS using an encrypted page list.
 Keep the advisory descriptor until process exit. Avoid observing a partial
 set of pages from subsequent warm reads. This keeps

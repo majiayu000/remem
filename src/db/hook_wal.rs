@@ -18,6 +18,8 @@ const EARLY_CHECKPOINT_FRAMES: i64 = 128;
 const MAX_DEFERRED_FRAMES: i64 = 65_536; // 256 MiB with 4 KiB pages.
 #[cfg(target_os = "macos")]
 pub(crate) const WAL_SAMPLE_INTERVAL: Duration = Duration::from_millis(750);
+#[cfg(target_os = "macos")]
+const WAL_QUIET_PERIOD: Duration = Duration::from_secs(10);
 const MIN_LAUNCH_INTERVAL: Duration = Duration::from_secs(1);
 static CHECKPOINT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
@@ -154,17 +156,30 @@ fn checkpoint_inner() -> Result<()> {
 // pinning any frames. SQLite can recycle a large WAL without shrinking it,
 // so use the current frame count, not file size or time since launch.
 #[cfg(target_os = "macos")]
-pub(crate) fn defer_checkpoint(conn: &Connection, previous: &mut i64) -> Result<bool> {
+pub(crate) fn defer_checkpoint(
+    conn: &Connection,
+    last_growth: &mut Option<(i64, std::time::Instant)>,
+) -> Result<bool> {
     let pending = pending_frames(conn)?;
-    let growing = pending > *previous && pending < MAX_DEFERRED_FRAMES;
-    *previous = pending;
-    Ok(growing)
+    if !(1..MAX_DEFERRED_FRAMES).contains(&pending) {
+        return Ok(false);
+    }
+    // A single unchanged sample can fall between a start and its first
+    // prompt. Keep probing for pressure while the helper remains available.
+    match *last_growth {
+        Some((previous, _)) if pending < previous => Ok(false),
+        Some((previous, at)) if pending == previous => Ok(at.elapsed() < WAL_QUIET_PERIOD),
+        _ => {
+            *last_growth = Some((pending, std::time::Instant::now()));
+            Ok(true)
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
 fn wait_for_wal_pause(conn: &Connection) -> Result<()> {
-    let mut previous = 0;
-    while defer_checkpoint(conn, &mut previous)? {
+    let mut last_growth = None;
+    while defer_checkpoint(conn, &mut last_growth)? {
         std::thread::sleep(WAL_SAMPLE_INTERVAL);
     }
     Ok(())
@@ -184,11 +199,17 @@ mod tests {
         let pragma = |db: &Connection, name: &str| {
             db.pragma_query_value(None, name, |row| row.get::<_, i64>(0))
         };
-        let mut previous = 0;
-        assert!(defer_checkpoint(&conn, &mut previous)?);
+        let mut last_growth = None;
+        assert!(defer_checkpoint(&conn, &mut last_growth)?);
+        let first = last_growth;
+        let mut larger = first.map(|(n, at)| (n + 1, at));
+        assert!(!defer_checkpoint(&conn, &mut larger)?, "a concurrent flush");
+        assert!(defer_checkpoint(&conn, &mut last_growth)?, "short gap");
+        assert_eq!(last_growth, first, "a probe cannot extend the quiet period");
+        last_growth.as_mut().expect("first sample").1 -= WAL_QUIET_PERIOD;
         assert!(
-            !defer_checkpoint(&conn, &mut previous)?,
-            "a pause must flush"
+            !defer_checkpoint(&conn, &mut last_growth)?,
+            "an idle WAL must flush"
         );
         let synchronous = pragma(&conn, "synchronous")?;
         assert!(!helper_active()?);
@@ -201,7 +222,14 @@ mod tests {
         for _ in 0..8 {
             conn.execute("INSERT INTO wal_burst VALUES (zeroblob(8500000))", [])?;
         }
-        assert!(defer_checkpoint(&conn, &mut previous)?, "the burst resumed");
+        assert!(
+            defer_checkpoint(&conn, &mut last_growth)?,
+            "the burst resumed"
+        );
+        assert!(
+            defer_checkpoint(&conn, &mut last_growth)?,
+            "growth resets the quiet period"
+        );
         let (frames, written) = conn.query_row("PRAGMA wal_checkpoint(NOOP)", [], |row| {
             Ok((row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
         })?;

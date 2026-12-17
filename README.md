@@ -144,11 +144,11 @@ five seconds before SQLite reports the busy error.
 Committed hook writes can remain in `remem.db-wal` after the last hook exits.
 The Unix SessionStart helper checkpoints its own connection after replying.
 On macOS, the helper and the background process for short-lived hooks wait
-for a pause in writes or 65,536 pending frames before attempting a passive
-checkpoint. Long-running readers can
-delay writeback. Keep the database and its sidecars together. Use
-`remem admin backup` for a consistent backup. Copying the main file alone
-can miss recent commits.
+for ten quiet seconds after WAL growth. They attempt a passive checkpoint
+sooner if another writer reduces the outstanding work or the count reaches
+65,536 frames. Long-running readers can delay writeback. Keep the database
+and its sidecars together. Use `remem admin backup` for a consistent backup.
+Copying the main file alone can miss recent commits.
 
 Repository contributors can verify duplicate SessionStart suppression with the
 [isolated executable smoke fixture](scripts/ci/smoke_sessionstart_context_gate.sh).

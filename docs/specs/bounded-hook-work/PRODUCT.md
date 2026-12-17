@@ -24,8 +24,9 @@ current-truth checks, provenance and attribution.
   on close. Local maintenance must not schedule extraction or contact a
   model. A slow reader must not cause a process launch per event.
 - On macOS, let a live helper defer writeback through a burst of hook
-  calls, including bursts lasting more than 30 seconds. Checkpoint when
-  growth stops or the outstanding work reaches a bounded high-water mark.
+  calls, including bursts lasting more than 30 seconds. A gap of a second
+  between hooks still belongs to the same burst. Allow ten quiet seconds
+  before writing back. Pressure takes priority over the quiet period.
   An idle or failed helper must not leave automatic maintenance disabled
   for subsequent hooks. A reused, mostly empty WAL must count as such.
 - A hook writing between short worker transactions must have a chance to

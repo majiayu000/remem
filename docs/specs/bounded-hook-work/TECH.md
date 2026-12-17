@@ -44,11 +44,15 @@ Throttle launches per database. No migration, AI work or capture runs in the
 helper. On macOS the first write to a cloned file can block unrelated file
 opens. Keep the WAL index available between closely spaced commands by
 leaving one idle helper connection open without a read transaction.
-Sample outstanding frames with NOOP at 750 ms intervals. Defer PASSIVE
-only while the count strictly increases and stays below 65,536 frames
-(256 MiB at 4 KiB per page, plus headers). This measures current debt
-even after SQLite recycles a large WAL file. An elapsed timer alone can
-trigger a first copy-on-write in the middle of steady traffic.
+Sample outstanding frames with NOOP every 750 ms. A single unchanged
+sample is common between adjacent hooks. Start a ten-second quiet window
+at the first positive count, resetting it on each increase. Measure elapsed
+time with a monotonic clock. End the wait on a drop, no debt, ten quiet
+seconds, or 65,536 pending frames (256 MiB at 4 KiB per page, plus headers).
+Use the current frame count even after SQLite recycles a large WAL file.
+Exercise a request 900 ms after crossing the threshold on both cloned
+and independent copies. Verify the next request can finish before writeback
+and a fresh reader sees committed data throughout the pause.
 Only while a helper owns the exclusive lock and the outstanding count
 is below that mark, disable automatic checkpoints on the individual
 macOS hook connection. If the helper exits or debt reaches the mark,
