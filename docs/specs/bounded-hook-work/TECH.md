@@ -130,6 +130,12 @@ and policy without advancing backfill. Verify that the 10,000-row benchmark
 reaches indexed search through ordinary non-migrating opens. Avoid new
 indexes, global statistics changes, and stale cached context.
 
+For prompt keyword matches, check the outer memory lookup as well as the
+three project indexes that supply candidate IDs. The outer query must fetch
+those IDs by rowid. Scanning every repository through the ownership index
+before matching text can read the entire store even when all three inner
+lookups use indexes. Preserve the full owner checks and recency order.
+
 Share raw lesson and preference rows within one gated render. Hash the
 existing v3 windows before selection, current-truth checks or poisoning
 filters. A retained strict gate reads only its lesson prefix. On a miss

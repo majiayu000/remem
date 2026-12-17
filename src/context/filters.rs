@@ -27,10 +27,12 @@ pub(super) fn push_owner_included_filter_indexed(
 }
 
 fn included_owner_sql(paths: &str) -> String {
+    // Unary + keeps SQLite from scanning all repos via the owner_scope
+    // prefix. The project indexes supply rowids for these ownership checks.
     format!(
         "((owner_scope = 'repo' AND owner_key IN ({paths}))
-          OR (owner_scope = 'repo' AND target_project IN ({paths}))
-          OR (owner_scope IS NULL AND project IN ({paths})
+          OR (+owner_scope = 'repo' AND target_project IN ({paths}))
+          OR (+owner_scope IS NULL AND project IN ({paths})
               AND COALESCE(scope, 'project') != 'global'))"
     )
 }

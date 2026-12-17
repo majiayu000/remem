@@ -85,9 +85,11 @@ fn context_filters_keep_owner_rows_and_reach_them_through_project_indexes() -> R
         )?;
     }
 
-    let mut idx = 1;
-    let mut conditions = Vec::new();
-    let mut params = Vec::new();
+    let mut idx = 2;
+    // Reproduce the keyword channel. Ordering by rowid instead can hide
+    // an owner-wide index scan that happens before the LIKE predicates.
+    let mut conditions = vec!["(m.title LIKE ?1 OR m.content LIKE ?1)".to_string()];
+    let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = vec![Box::new("%Owner%".to_string())];
     push_context_memory_filters(
         &conn,
         project,
@@ -99,7 +101,8 @@ fn context_filters_keep_owner_rows_and_reach_them_through_project_indexes() -> R
         &mut params,
     )?;
     let sql = format!(
-        "SELECT m.id FROM memories m WHERE {} ORDER BY m.id",
+        "SELECT m.id FROM memories m WHERE {}
+         ORDER BY m.updated_at_epoch DESC, m.id DESC LIMIT 20",
         conditions.join(" AND ")
     );
     let refs = crate::db::to_sql_refs(&params);
@@ -107,16 +110,16 @@ fn context_filters_keep_owner_rows_and_reach_them_through_project_indexes() -> R
     let ids = stmt
         .query_map(refs.as_slice(), |row| row.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    assert_eq!(ids, vec![51, 52, 53]);
+    assert_eq!(ids, vec![53, 52, 51]);
 
     let mut plan = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
     let details = plan
         .query_map(refs.as_slice(), |row| row.get::<_, String>(3))?
         .collect::<rusqlite::Result<Vec<_>>>()?
         .join("\n");
-    // Candidate ids come from the three project-bearing indexes; the outer
-    // memories scan only tests rowids against that set and reads matching rows.
+    // Check both the outer table and the project indexes inside the ID set.
     for access in [
+        "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
         "idx_memories_owner_status (owner_scope=? AND owner_key=?)",
         "idx_memories_target_project_status (target_project=?)",
         "(project=?)",
