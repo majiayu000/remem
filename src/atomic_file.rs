@@ -27,6 +27,24 @@ pub(crate) fn write_atomic(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -
     result
 }
 
+/// Disposable read-ahead hints need atomic visibility but can be relearned
+/// after a crash. Rename over the directory entry without following links.
+#[cfg(target_os = "macos")]
+pub(crate) fn replace_read_hint(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let (temp, mut file) = create_temp_file(path)?;
+    let result = (|| {
+        file.set_permissions(fs::Permissions::from_mode(0o600))?;
+        file.write_all(bytes)?;
+        drop(file);
+        replace_file(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    result
+}
+
 fn create_temp_file(path: &Path) -> Result<(PathBuf, File)> {
     let mut last_collision = None;
     for _ in 0..16 {

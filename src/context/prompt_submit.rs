@@ -70,12 +70,10 @@ pub(crate) fn prompt_submit_additional_context_for_event(
         .unwrap_or(&[]);
     let current_branch = crate::db::detect_git_branch(cwd);
     let as_of_epoch = chrono::Utc::now().timestamp();
-    let prompt_injection_key = audit_identity::prompt_injection_key(&invocation, prompt_event_id);
-    let already_injected = audit_identity::previously_injected_memory_ids(
-        conn,
-        &invocation,
-        prompt_injection_key.as_deref(),
-    )?;
+    let prompt_injection_key =
+        prompt_event_id.map(|id| audit_identity::prompt_injection_key(&invocation, id));
+    let already_injected =
+        audit_identity::previously_injected_memory_ids(conn, &invocation, prompt_event_id)?;
     let retrieval = super::prompt_submit_retrieval::retrieve(
         conn,
         project,

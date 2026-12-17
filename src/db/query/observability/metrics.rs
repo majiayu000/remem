@@ -133,35 +133,49 @@ fn query_context_injection_metrics(
             (0, 0, 0, Vec::new())
         };
 
-    let item_metrics = if item_table_exists {
-        Some((
-            table_count(conn, "context_injection_items")?,
-            grouped_counts(conn, "context_injection_items", "status")?,
-            grouped_counts(conn, "context_injection_items", "channel")?,
-            grouped_counts(conn, "context_injection_items", "drop_reason")?,
-            grouped_staleness_token_counts(conn, "source_anchor")?,
-            grouped_staleness_token_counts(conn, "staleness")?,
-        ))
-    } else {
-        None
-    };
-    let (item_rows, item_statuses, item_channels, item_drop_reasons, anchors, ages) =
-        item_metrics.unwrap_or_default();
-
-    Ok(ContextInjectionObservabilityMetrics {
+    let mut metrics = ContextInjectionObservabilityMetrics {
         output_table_exists,
         item_table_exists,
         output_rows,
         output_emit_count,
         output_suppress_count,
         output_modes,
-        item_rows,
-        item_statuses,
-        item_channels,
-        item_drop_reasons,
-        item_staleness_source_anchors: anchors,
-        item_staleness_ages: ages,
-    })
+        ..Default::default()
+    };
+    if !item_table_exists {
+        return Ok(metrics);
+    }
+
+    // Read all five distributions from one snapshot. Keep only the distinct
+    // buckets in memory, even when the audit spans millions of candidates.
+    let mut statuses = BTreeMap::new();
+    let mut channels = BTreeMap::new();
+    let mut reasons = BTreeMap::new();
+    let mut anchors = BTreeMap::new();
+    let mut ages = BTreeMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT status, channel, COALESCE(drop_reason, 'none'), staleness
+         FROM context_injection_items",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        metrics.item_rows += 1;
+        increment(&mut statuses, row.get_ref(0)?.as_str()?);
+        increment(&mut channels, row.get_ref(1)?.as_str()?);
+        increment(&mut reasons, row.get_ref(2)?.as_str()?);
+        let label = row.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
+        increment(
+            &mut anchors,
+            extract_staleness_token(label, "source_anchor="),
+        );
+        increment(&mut ages, extract_staleness_token(label, "staleness="));
+    }
+    metrics.item_statuses = frequency_buckets(statuses);
+    metrics.item_channels = frequency_buckets(channels);
+    metrics.item_drop_reasons = frequency_buckets(reasons);
+    metrics.item_staleness_source_anchors = buckets(anchors);
+    metrics.item_staleness_ages = buckets(ages);
+    Ok(metrics)
 }
 
 fn query_usage_feedback_metrics(conn: &Connection) -> Result<UsageFeedbackObservabilityMetrics> {
@@ -323,24 +337,10 @@ fn grouped_counts(conn: &Connection, table: &str, column: &str) -> Result<Vec<Co
     collect_rows(rows)
 }
 
-fn grouped_staleness_token_counts(conn: &Connection, token: &str) -> Result<Vec<CountBucket>> {
-    let mut stmt = conn.prepare("SELECT staleness FROM context_injection_items")?;
-    let rows = stmt.query_map([], |row| row.get::<_, Option<String>>(0))?;
-    let mut counts = BTreeMap::new();
-    for row in rows {
-        let Some(staleness) = row? else {
-            increment(&mut counts, "unknown");
-            continue;
-        };
-        increment(&mut counts, extract_staleness_token(&staleness, token));
-    }
-    Ok(buckets(counts))
-}
-
-fn extract_staleness_token<'a>(staleness: &'a str, token: &str) -> &'a str {
+fn extract_staleness_token<'a>(staleness: &'a str, prefix: &str) -> &'a str {
     for part in staleness.split(';') {
         let part = part.trim();
-        if let Some(value) = part.strip_prefix(&format!("{token}=")) {
+        if let Some(value) = part.strip_prefix(prefix) {
             return value.trim();
         }
     }
@@ -379,7 +379,18 @@ fn percent(numerator: i64, denominator: i64) -> f64 {
 }
 
 fn increment(counts: &mut BTreeMap<String, i64>, value: &str) {
-    *counts.entry(value.to_string()).or_default() += 1;
+    if let Some(count) = counts.get_mut(value) {
+        *count += 1;
+    } else {
+        counts.insert(value.to_owned(), 1);
+    }
+}
+
+fn frequency_buckets(counts: BTreeMap<String, i64>) -> Vec<CountBucket> {
+    let mut result = buckets(counts);
+    // Stable sorting keeps the map's lexical order for equal counts.
+    result.sort_by_key(|bucket| std::cmp::Reverse(bucket.count));
+    result
 }
 
 fn buckets(counts: BTreeMap<String, i64>) -> Vec<CountBucket> {

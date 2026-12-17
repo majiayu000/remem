@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection};
 
@@ -69,137 +71,71 @@ pub(super) struct SourceAnchor {
     pub(super) branch: Option<String>,
 }
 
-pub(super) fn source_commit_anchor_for_file_sessions(
+/// Source rows are ordered newest first. Each path can stop at its first
+/// eligible match in a session, but a different session can win a tie by ID.
+pub(super) fn source_commit_anchors<'a>(
     conn: &Connection,
     project: &str,
     session_ids: &[String],
     branch_filter: Option<&str>,
-    max_epoch: i64,
-    touched_file: &str,
+    file_epochs: &'a HashMap<String, i64>,
     use_commit_files: bool,
-) -> Result<Option<SourceAnchor>> {
-    let mut latest = None;
-    for session_id in session_ids {
-        let Some(anchor) = source_commit_anchor_for_session(
-            conn,
-            project,
-            session_id,
-            branch_filter,
-            max_epoch,
-            touched_file,
-            use_commit_files,
-        )?
-        else {
-            continue;
-        };
-        if latest.as_ref().is_none_or(|current: &SourceAnchor| {
-            (anchor.epoch, anchor.id) > (current.epoch, current.id)
-        }) {
-            latest = Some(anchor);
-        }
-    }
-    Ok(latest)
-}
-
-fn source_commit_anchor_for_session(
-    conn: &Connection,
-    project: &str,
-    session_id: &str,
-    branch_filter: Option<&str>,
-    max_epoch: i64,
-    touched_file: &str,
-    use_commit_files: bool,
-) -> Result<Option<SourceAnchor>> {
-    if use_commit_files {
-        source_commit_anchor_from_files(
-            conn,
-            project,
-            session_id,
-            branch_filter,
-            max_epoch,
-            touched_file,
-        )
+) -> Result<HashMap<&'a str, SourceAnchor>> {
+    let mut anchors = HashMap::new();
+    let Some(max_epoch) = file_epochs.values().max() else {
+        return Ok(anchors);
+    };
+    let mut statement = conn.prepare_cached(if use_commit_files {
+        SOURCE_COMMIT_FILES_SQL
     } else {
-        source_commit_anchor_from_json(
-            conn,
-            project,
-            session_id,
-            branch_filter,
-            max_epoch,
-            touched_file,
-        )
-    }
-}
-
-fn source_commit_anchor_from_files(
-    conn: &Connection,
-    project: &str,
-    session_id: &str,
-    branch_filter: Option<&str>,
-    max_epoch: i64,
-    touched_file: &str,
-) -> Result<Option<SourceAnchor>> {
-    let mut statement = conn.prepare_cached(SOURCE_COMMIT_FILES_SQL)?;
-    let rows = statement.query_map(
-        params![project, session_id, branch_filter, max_epoch],
-        |row| {
-            Ok((
-                SourceAnchor {
-                    id: row.get(0)?,
-                    epoch: row.get(1)?,
-                    branch: row.get(2)?,
-                },
-                row.get::<_, String>(3)?,
-            ))
-        },
-    )?;
-    for row in rows {
-        let (anchor, changed_file) = row?;
-        if file_path_overlaps(&changed_file, touched_file, project) {
-            return Ok(Some(anchor));
-        }
-    }
-    Ok(None)
-}
-
-fn source_commit_anchor_from_json(
-    conn: &Connection,
-    project: &str,
-    session_id: &str,
-    branch_filter: Option<&str>,
-    max_epoch: i64,
-    touched_file: &str,
-) -> Result<Option<SourceAnchor>> {
-    let mut statement = conn.prepare_cached(SOURCE_COMMIT_JSON_SQL)?;
-    let rows = statement.query_map(
-        params![project, session_id, branch_filter, max_epoch],
-        |row| {
-            Ok((
-                SourceAnchor {
-                    id: row.get(0)?,
-                    epoch: row.get(1)?,
-                    branch: row.get(2)?,
-                },
-                row.get::<_, String>(3)?,
-            ))
-        },
-    )?;
-    for row in rows {
-        let (anchor, raw_changed_files) = row?;
-        let changed_files = parse_json_file_array(&raw_changed_files).with_context(|| {
-            format!(
-                "parse git commit {} changed_files for source-anchor staleness",
-                anchor.id
-            )
-        })?;
-        if changed_files
+        SOURCE_COMMIT_JSON_SQL
+    })?;
+    for session_id in session_ids {
+        let mut pending = file_epochs
             .iter()
-            .any(|changed_file| file_path_overlaps(changed_file, touched_file, project))
-        {
-            return Ok(Some(anchor));
+            .map(|(file, &epoch)| (file.as_str(), epoch))
+            .collect::<Vec<_>>();
+        let mut rows = statement.query(params![project, session_id, branch_filter, max_epoch])?;
+        while !pending.is_empty() {
+            let Some(row) = rows.next()? else { break };
+            let epoch = row.get(1)?;
+            if pending.iter().all(|&(_, cutoff)| epoch > cutoff) {
+                continue;
+            }
+            let anchor = SourceAnchor {
+                id: row.get(0)?,
+                epoch,
+                branch: row.get(2)?,
+            };
+            let raw: String = row.get(3)?;
+            let changed_files = if use_commit_files {
+                vec![raw]
+            } else {
+                parse_json_file_array(&raw).with_context(|| {
+                    format!(
+                        "parse git commit {} changed_files for source-anchor staleness",
+                        anchor.id
+                    )
+                })?
+            };
+            pending.retain(|&(file, cutoff)| {
+                if epoch > cutoff
+                    || !changed_files
+                        .iter()
+                        .any(|changed| file_path_overlaps(changed, file, project))
+                {
+                    return true;
+                }
+                if anchors.get(file).is_none_or(|current: &SourceAnchor| {
+                    (epoch, anchor.id) > (current.epoch, current.id)
+                }) {
+                    anchors.insert(file, anchor.clone());
+                }
+                false
+            });
         }
     }
-    Ok(None)
+    Ok(anchors)
 }
 
 pub(super) fn later_commit_touches_file(

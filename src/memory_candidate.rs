@@ -153,11 +153,13 @@ pub(crate) struct CandidatePersistSummary {
     pub(crate) summary_shadow_promoted: usize,
 }
 
-pub(crate) async fn process(task: &db::ExtractionTask) -> Result<MemoryCandidateResult> {
-    let mut conn = db::open_db()?;
+pub(crate) async fn process(
+    conn: &mut Connection,
+    task: &db::ExtractionTask,
+) -> Result<MemoryCandidateResult> {
     let project = task.project.clone();
     let ai_profile = task.ai_profile.clone();
-    process_with_generator(&mut conn, task, move |prompt| {
+    process_with_generator(conn, task, move |prompt| {
         let project = project.clone();
         let ai_profile = ai_profile.clone();
         async move {

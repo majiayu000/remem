@@ -9,6 +9,11 @@ const MULTI_THREAD_COMMANDS: &[&str] = &["mcp", "api", "worker", "eval-e2e", "be
 
 fn main() -> Result<()> {
     let subcommand = std::env::args().skip(1).find(|arg| !arg.starts_with('-'));
+    #[cfg(target_os = "macos")]
+    if subcommand.as_deref() == Some("context") {
+        // SAFETY: single-threaded startup before SQLite and Tokio initialization.
+        unsafe { remem::db::context_pages::install() };
+    }
     let mut builder = if subcommand
         .as_deref()
         .is_some_and(|command| MULTI_THREAD_COMMANDS.contains(&command))

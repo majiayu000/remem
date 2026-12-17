@@ -71,6 +71,9 @@ fn setup_schema(conn: &Connection) -> Result<()> {
         );
         CREATE TABLE extraction_tasks (
             id INTEGER PRIMARY KEY,
+            task_kind TEXT NOT NULL DEFAULT 'observation',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_retry_epoch INTEGER,
             status TEXT NOT NULL,
             created_at_epoch INTEGER NOT NULL,
             lease_expires_epoch INTEGER,
@@ -411,6 +414,53 @@ fn no_citation_usage_feedback_is_not_reported_as_unmatched() -> Result<()> {
         .checks
         .iter()
         .any(|check| check.code == "memory_usage_feedback_no_matches"));
+    Ok(())
+}
+
+#[test]
+fn audit_counts_keep_frequency_ties_nulls_and_label_order() -> Result<()> {
+    let conn = Connection::open_in_memory()?;
+    setup_schema(&conn)?;
+    conn.execute_batch(
+        "INSERT INTO context_injection_items
+         (injection_run_id, host, project, injection_key, output_mode, decision,
+          item_kind, channel, status, drop_reason, staleness, injected_at_epoch)
+         VALUES
+         ('a','host','proj','a','full','emit','memory','core','injected',NULL,
+          'staleness=fresh; source_anchor=untracked',1),
+         ('a','host','proj','a','full','emit','memory','index','dropped','limit',
+          'source_anchor=tracked; staleness=old; staleness=fresh',1),
+         ('b','host','proj','b','full','emit','memory','index','dropped','limit',
+          ' staleness= old ; source_anchor=untracked ',2),
+         ('c','host','proj','c','full','skip','memory','other','abstained',NULL,NULL,3);",
+    )?;
+    let audit = query_observability_report(&conn, 100)?
+        .metrics
+        .context_injection;
+    fn pairs(buckets: &[CountBucket]) -> Vec<(&str, i64)> {
+        buckets
+            .iter()
+            .map(|b| (b.value.as_str(), b.count))
+            .collect()
+    }
+    assert_eq!(audit.item_rows, 4);
+    assert_eq!(
+        pairs(&audit.item_statuses),
+        [("dropped", 2), ("abstained", 1), ("injected", 1)]
+    );
+    assert_eq!(
+        pairs(&audit.item_channels),
+        [("index", 2), ("core", 1), ("other", 1)]
+    );
+    assert_eq!(pairs(&audit.item_drop_reasons), [("limit", 2), ("none", 2)]);
+    assert_eq!(
+        pairs(&audit.item_staleness_source_anchors),
+        [("tracked", 1), ("unknown", 1), ("untracked", 2)]
+    );
+    assert_eq!(
+        pairs(&audit.item_staleness_ages),
+        [("fresh", 1), ("old", 2), ("unknown", 1)]
+    );
     Ok(())
 }
 

@@ -368,6 +368,15 @@ selection and does not alter ordinary service history. Within a stage/project
 group, task priority/age remains the existing policy; this change does not claim
 fair per-session CPU time or preempt a running provider call.
 
+For graph tasks, age starts at the later of creation and the last retry
+deadline. Equal-priority rechecks therefore rotate behind older ready work
+even when worker starts are more than five minutes apart. A once worker
+that has rescheduled eight dependency waits excludes the graph stage from
+its remaining extraction claims in the same selection transaction. A skipped
+group keeps its place. Each actual claim still records service, including
+one that discovers a dependency. The ordinary retry timer, lease guard and
+exact-replay isolation are unchanged. See retrieval-enrichment-budget.
+
 v095 is schema-only, starts with an empty scheduler ledger, and preserves all
 business task/job rows. Older binaries may ignore this additive table but cannot
 provide the new fairness guarantee; all active workers must use the new binary.

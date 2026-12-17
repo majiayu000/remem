@@ -11,7 +11,7 @@
 //! daemon's periodic maintenance path is the appropriate future owner.
 
 use std::env::VarError;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::Connection;
@@ -86,7 +86,7 @@ impl ConnectionPragmas {
         })
     }
 
-    pub(crate) fn apply(self, conn: &Connection, mode: ConnectionMode) -> Result<()> {
+    pub(crate) fn apply(self, conn: &mut Connection, mode: ConnectionMode) -> Result<()> {
         if mode == ConnectionMode::ReadWrite {
             let journal_mode: String = conn
                 .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))
@@ -99,8 +99,21 @@ impl ConnectionPragmas {
 
         conn.pragma_update(None, "foreign_keys", "ON")
             .context("set SQLite foreign_keys=ON")?;
-        conn.busy_timeout(BUSY_TIMEOUT)
-            .context("set SQLite busy_timeout=5000")?;
+        if mode == ConnectionMode::ReadWrite && crate::runtime_config::hook_runtime_mode() {
+            let mut started = Instant::now();
+            conn.busy_handler(Some(move |prior_calls| {
+                let delay = hook_lock_retry_delay(&mut started, prior_calls, Instant::now());
+                if delay.is_zero() {
+                    return false;
+                }
+                std::thread::sleep(delay);
+                true
+            }))
+            .context("set hook write lock retry interval")?;
+        } else {
+            conn.busy_timeout(BUSY_TIMEOUT)
+                .context("set SQLite busy_timeout=5000")?;
+        }
         conn.pragma_update(None, "cache_size", -self.cache_kib)
             .with_context(|| format!("set SQLite cache_size=-{}", self.cache_kib))?;
 
@@ -117,6 +130,17 @@ impl ConnectionPragmas {
             .context("set SQLite temp_store=MEMORY")?;
         Ok(())
     }
+}
+
+// SQLite's default sleep grows to 100 ms, missing gaps between short worker
+// transactions. SQLite passes zero for the first callback of each lock wait.
+fn hook_lock_retry_delay(started: &mut Instant, prior_calls: i32, now: Instant) -> Duration {
+    if prior_calls == 0 {
+        *started = now;
+    }
+    BUSY_TIMEOUT
+        .saturating_sub(now.duration_since(*started))
+        .min(Duration::from_millis(2))
 }
 
 fn read_optional_env(name: &'static str) -> Result<Option<String>> {
@@ -141,6 +165,28 @@ mod tests {
         },
         test_support::{cleanup_temp_db_files, unique_temp_db_path},
     };
+
+    #[test]
+    fn hook_lock_retries_stay_short_and_each_conflict_has_its_own_deadline() {
+        let initial = Instant::now();
+        let mut started = initial;
+        let retry = Duration::from_millis(2);
+        assert_eq!(hook_lock_retry_delay(&mut started, 0, initial), retry);
+        let later = initial + Duration::from_millis(240);
+        assert_eq!(hook_lock_retry_delay(&mut started, 100, later), retry);
+        let deadline = initial + BUSY_TIMEOUT;
+        let last = Duration::from_millis(1);
+        assert_eq!(
+            hook_lock_retry_delay(&mut started, 1500, deadline - last),
+            last
+        );
+        assert_eq!(
+            hook_lock_retry_delay(&mut started, 1501, deadline),
+            Duration::ZERO
+        );
+        assert_eq!(hook_lock_retry_delay(&mut started, 0, deadline), retry);
+        assert_eq!(started, deadline);
+    }
 
     #[test]
     fn defaults_preserve_full_durability() {
@@ -289,12 +335,12 @@ mod tests {
             .expect("create database")
             .execute_batch("CREATE TABLE marker (value INTEGER);")
             .expect("create schema");
-        let conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        let mut conn = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .expect("open read-only");
 
         ConnectionPragmas::from_values(None, None)
             .expect("default pragmas")
-            .apply(&conn, ConnectionMode::ReadOnly)
+            .apply(&mut conn, ConnectionMode::ReadOnly)
             .expect("apply read-only pragmas");
         assert_eq!(pragma_i64(&conn, "cache_size"), -DEFAULT_CACHE_KIB);
         assert_eq!(pragma_i64(&conn, "temp_store"), 2);

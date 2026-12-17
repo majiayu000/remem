@@ -329,13 +329,9 @@ pub(in crate::context) fn record_context_injection_at(
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce)
         .map_err(|error| anyhow::anyhow!("generate context audit identity: {error}"))?;
-    let nonce = u128::from_ne_bytes(nonce);
-    let run_id = format!(
-        "{}:{}:{}:{nonce:032x}",
-        key,
-        now,
-        context_hash.unwrap_or(decision.reason)
-    );
+    // The key, timestamp and hash already have columns on every item.
+    // Only the random identity is needed for run and bundle joins.
+    let run_id = format!("{:032x}", u128::from_ne_bytes(nonce));
     let persistence_result = (|| -> Result<()> {
         let transaction = conn.unchecked_transaction()?;
         let mut statement = transaction.prepare(

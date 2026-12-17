@@ -1,7 +1,6 @@
-use super::types::{Check, Status};
+use super::types::{Check, DoctorStats, Status};
 use crate::db;
 use crate::db::pending::admin::LEGACY_PENDING_REMOVAL_VERSION;
-use rusqlite::Connection;
 
 fn legacy_pending_deprecation_notice() -> String {
     format!(
@@ -14,16 +13,17 @@ const LEGACY_PENDING_HALT_NOTICE: &str =
 const LEGACY_PENDING_ACTIVE_NOTICE: &str =
     "automatic drain active (auto-recoverable residual rows remain)";
 
-pub(super) fn check_legacy_surfaces(conn: Option<&Connection>) -> Check {
+pub(super) fn check_legacy_surfaces(report: Option<&DoctorStats<'_>>) -> Check {
     let deprecation = legacy_pending_deprecation_notice();
-    let Some(conn) = conn else {
+    let Some(report) = report else {
         return Check::new(
             "Legacy surfaces",
             Status::Warn,
             format!("cannot open database; {deprecation}"),
         );
     };
-    let stats = match db::query_system_stats(conn) {
+    let conn = report.conn;
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -102,6 +102,7 @@ pub(super) fn check_legacy_surfaces(conn: Option<&Connection>) -> Check {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
 
     #[test]
     fn due_transient_row_reports_active_auto_bridge() -> anyhow::Result<()> {
@@ -125,7 +126,7 @@ mod tests {
             [id],
         )?;
 
-        let check = check_legacy_surfaces(Some(&conn));
+        let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
         assert!(check.detail.contains(LEGACY_PENDING_ACTIVE_NOTICE));
         assert!(!check.detail.contains(LEGACY_PENDING_HALT_NOTICE));

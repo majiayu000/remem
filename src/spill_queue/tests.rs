@@ -8,6 +8,97 @@ fn queue(label: &str) -> Result<(crate::db::test_support::ScopedTestDataDir, Spi
     Ok((data_dir, queue))
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Record {
+    id: usize,
+    retry: SpillRetry,
+}
+
+#[test]
+fn bounded_spill_retries_rotate_persist_and_quarantine_encrypted_payloads() -> Result<()> {
+    let (_dir, queue) = queue("spill-retries")?;
+    std::env::set_var("REMEM_CIPHER_KEY", format!("v2:{}", "1".repeat(64)));
+    for id in 0..=BATCH_SIZE {
+        let line = crate::db::spill_crypto::encode_json_line(&Record {
+            id,
+            retry: SpillRetry::default(),
+        })?;
+        if id == BATCH_SIZE {
+            // Interrupted final append with no trailing newline.
+            queue.append_bytes(line.as_bytes())?;
+        } else {
+            queue.append_line(line.as_bytes())?;
+        }
+    }
+    let mut seen = Vec::new();
+    let mut run = |now| -> Result<usize> {
+        let claim = queue
+            .claim(Duration::from_secs(60))?
+            .context("active queue")?;
+        let batch = claim.read_batch()?;
+        claim.replay_batch(
+            &batch,
+            now,
+            crate::db::spill_crypto::decode_json_line::<Record>,
+            |r| &mut r.retry,
+            |r| {
+                seen.push(r.id);
+                anyhow::ensure!(r.id != 0, "persistently missing input");
+                Ok(true)
+            },
+        )
+    };
+    assert_eq!(run(100)?, BATCH_SIZE - 1);
+    let pending = std::fs::read_to_string(&queue.active_path)?;
+    assert_eq!(pending.lines().count(), 2);
+    assert!(!pending.contains("attempts"));
+    assert_eq!(run(101)?, 1, "the untouched tail goes first");
+    for time in [159, 160, 279, 280, 519, 520, 999, 1000] {
+        assert_eq!(run(time)?, 0);
+    }
+    assert_eq!(seen.iter().filter(|&&id| id == 0).count(), 5);
+    assert_eq!(seen[BATCH_SIZE], BATCH_SIZE);
+    assert!(queue.claim(Duration::from_secs(60))?.is_none());
+    let dead = std::fs::read_to_string(queue.dead_letter_path())?;
+    assert_eq!(dead.lines().count(), 1);
+    assert!(dead.contains("remem-spill-v1"));
+    assert!(!dead.contains("attempts"));
+    let record = crate::db::spill_crypto::decode_json_line::<Record>(dead.trim())?;
+    assert_eq!((record.id, record.retry.attempts), (0, MAX_ATTEMPTS));
+    for entry in std::fs::read_dir(queue.active_path.parent().unwrap())? {
+        assert!(!entry?.file_name().to_string_lossy().contains(".replay-"));
+    }
+    Ok(())
+}
+
+#[test]
+fn spill_corrupt_bytes_and_retries_do_not_consume_neighbors() -> Result<()> {
+    let (_dir, queue) = queue("spill-invalid-utf8")?;
+    queue.append_line(&[0xff])?;
+    queue.append_line(b"valid")?;
+    let claim = queue.claim(Duration::from_secs(60))?.unwrap();
+    assert_eq!(claim.read_batch()?, "valid\n");
+    claim.finish()?;
+    assert_eq!(std::fs::read(queue.dead_letter_path())?, [0xff, b'\n']);
+    assert!(!queue.active_path.exists());
+    Ok(())
+}
+
+#[test]
+fn torn_last_record_does_not_swallow_live_appends_or_restored_claims() -> Result<()> {
+    let (_dir, queue) = queue("spill-partial-append")?;
+    queue.append_bytes(b"interrupted")?;
+    queue.append_line(b"live")?;
+    let claim = queue.claim(Duration::from_secs(60))?.unwrap();
+    queue.append_bytes(b"also-interrupted")?;
+    claim.restore()?;
+    assert_eq!(
+        std::fs::read_to_string(&queue.active_path)?,
+        "also-interrupted\ninterrupted\nlive\n"
+    );
+    Ok(())
+}
+
 #[test]
 fn append_after_claim_survives_claim_completion() -> Result<()> {
     let (_data_dir, queue) = queue("spill-queue-append-after-claim")?;
@@ -63,7 +154,7 @@ fn dead_letter_lines_do_not_rejoin_live_queue() -> Result<()> {
         .context("active queue should be claimable")?;
     queue.append_line(b"new-b")?;
     claim.dead_letter_line(b"poison")?;
-    SpillQueue::new(claim.failed_path().to_path_buf())?.append_line(b"retryable-a")?;
+    writeln!(claim.retry_file()?, "retryable-a")?;
 
     claim.finish()?;
 
@@ -101,7 +192,7 @@ fn failed_claim_records_merge_without_overwriting_new_appends() -> Result<()> {
         .claim(Duration::from_secs(60))?
         .context("active queue should be claimable")?;
     queue.append_line(b"new-b")?;
-    SpillQueue::new(claim.failed_path().to_path_buf())?.append_line(b"failed-a")?;
+    writeln!(claim.retry_file()?, "failed-a")?;
 
     claim.finish()?;
 

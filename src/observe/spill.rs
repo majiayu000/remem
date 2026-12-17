@@ -23,6 +23,8 @@ struct CaptureSpillRecord {
     failure_reason: String,
     db_error: String,
     created_at_epoch: i64,
+    #[serde(default)]
+    retry: crate::spill_queue::SpillRetry,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -39,6 +41,8 @@ struct CaptureSpillRecordCompat {
     failure_reason: Option<String>,
     db_error: String,
     created_at_epoch: i64,
+    #[serde(default)]
+    retry: crate::spill_queue::SpillRetry,
 }
 
 impl CaptureSpillRecordCompat {
@@ -71,6 +75,7 @@ impl CaptureSpillRecordCompat {
             )
             .to_string(),
             created_at_epoch: self.created_at_epoch,
+            retry: self.retry,
         }
     }
 }
@@ -167,12 +172,17 @@ pub(super) fn spill_capture_event_with_git_evidence(
         )
         .to_string(),
         created_at_epoch,
+        retry: Default::default(),
     };
     append_spill_record(&path, &record)?;
     Ok(path)
 }
 
-pub(super) fn replay_spilled_capture_events(conn: &Connection) -> Result<usize> {
+pub(crate) fn replay_spilled_capture_events(conn: &Connection) -> Result<usize> {
+    replay_capture_batch(conn, chrono::Utc::now().timestamp())
+}
+
+fn replay_capture_batch(conn: &Connection, now: i64) -> Result<usize> {
     let path = try_spill_path()?;
     let queue = crate::spill_queue::SpillQueue::new(path.clone())?;
     let Some(claim) = queue.claim(Duration::from_secs(
@@ -181,48 +191,15 @@ pub(super) fn replay_spilled_capture_events(conn: &Connection) -> Result<usize> 
     else {
         return Ok(0);
     };
-    let contents = match std::fs::read_to_string(claim.path()) {
-        Ok(contents) => contents,
-        Err(error) => {
-            claim.restore()?;
-            return Err(error).with_context(|| format!("read {}", claim.path().display()));
-        }
-    };
-    let contents = match normalize_claimed_spill_records(claim.path(), &contents) {
-        Ok(contents) => contents,
-        Err(error) => {
-            claim.restore()?;
-            return Err(error).with_context(|| format!("normalize {}", claim.path().display()));
-        }
-    };
-    let mut replayed = 0;
-    let result = (|| -> Result<()> {
-        for line in contents.lines().filter(|line| !line.trim().is_empty()) {
-            match parse_spill_record(line) {
-                Ok(record) => match replay_spill_record(conn, &path, &record) {
-                    Ok(true) => replayed += 1,
-                    Ok(false) => {}
-                    Err(error) => append_failed_spill_record(claim.failed_path(), &record, &error)?,
-                },
-                Err(error) => {
-                    claim.dead_letter_line(line.as_bytes())?;
-                    crate::log::error(
-                        "observe",
-                        &format!(
-                            "capture spill poison dead-lettered at {}: {error}",
-                            claim.dead_letter_path().display()
-                        ),
-                    );
-                }
-            }
-        }
-        claim.finish()
-    })();
-    if let Err(error) = result {
-        claim.restore()?;
-        return Err(error);
-    }
-
+    let batch = claim.read_batch()?;
+    let batch = normalize_claimed_spill_records(claim.path(), &batch)?;
+    let replayed = claim.replay_batch(
+        &batch,
+        now,
+        parse_spill_record,
+        |record| &mut record.retry,
+        |record| replay_spill_record(conn, &path, record),
+    )?;
     if replayed > 0 {
         crate::log::info(
             "observe",
@@ -261,7 +238,14 @@ fn normalize_claimed_spill_records(path: &Path, contents: &str) -> Result<String
     if !normalized.is_empty() {
         normalized.push('\n');
     }
-    crate::atomic_file::write_atomic(path, normalized.as_bytes())
+    // A crash before settlement must restore both normalized IDs and the
+    // untouched suffix staged by read_batch.
+    let mut durable = normalized.as_bytes().to_vec();
+    let tail = path.with_extension("failed.jsonl");
+    if tail.try_exists()? {
+        durable.extend(std::fs::read(tail)?);
+    }
+    crate::atomic_file::write_atomic(path, durable)
         .with_context(|| format!("persist normalized capture spill {}", path.display()))?;
     Ok(normalized)
 }
@@ -303,16 +287,6 @@ fn replay_spill_record(
     tx.commit()
         .context("commit capture spill replay transaction")?;
     Ok(true)
-}
-
-fn append_failed_spill_record(
-    path: &Path,
-    record: &CaptureSpillRecord,
-    error: &anyhow::Error,
-) -> Result<()> {
-    append_spill_record(path, record)?;
-    crate::log::warn("observe", &format!("capture spill replay failed: {error}"));
-    Ok(())
 }
 
 fn append_spill_record(path: &Path, record: &CaptureSpillRecord) -> Result<()> {
@@ -372,12 +346,17 @@ fn recovered_spill_exists(conn: &Connection, record: &CaptureSpillRecord) -> Res
                AND captured.session_id = ?2
                AND captured.event_id = ?3
                AND drop_event.reason = ?4
+               AND (?5 IS NULL OR captured.event_type = ?5)
              LIMIT 1",
             rusqlite::params![
                 &record.host,
                 &record.event.session_id,
                 &record.event_id,
-                &record.failure_reason
+                &record.failure_reason,
+                (record.host == crate::cursor_hook::CURSOR_HOST
+                    && record.summary.event_type
+                        == crate::cursor_hook::CURSOR_TOOL_FAILURE_EVENT_TYPE)
+                    .then_some(crate::cursor_hook::CURSOR_TOOL_FAILURE_EVENT_TYPE)
             ],
             |_| Ok(()),
         )

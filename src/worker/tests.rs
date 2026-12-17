@@ -518,7 +518,7 @@ async fn worker_processes_session_rollup_task_on_codex_stub() -> anyhow::Result<
 async fn late_session_stop_evidence_links_without_replaying_rollup() -> anyhow::Result<()> {
     let _data_dir = ScopedTestDataDir::new("worker-late-session-stop-git-link");
     configure_codex_stub("/tmp/remem-missing-codex-for-late-git-link")?;
-    let conn = db::open_db()?;
+    let mut conn = db::open_db()?;
     let input = db::CaptureEventInput {
         host: "codex-cli",
         session_id: "sess-late-session-stop-git-link",
@@ -592,12 +592,12 @@ async fn late_session_stop_evidence_links_without_replaying_rollup() -> anyhow::
         task_count == 2,
         "duplicate replay created {task_count} tasks"
     );
-    drop(conn);
-
     anyhow::ensure!(
-        crate::extraction_worker::run_next("worker-late-git-link", 60, 60).await?,
+        crate::extraction_worker::run_next(&mut conn, "worker-late-git-link", 60, 60, true).await?
+            == crate::extraction_worker::ExtractionStep::WorkItem,
         "link-only task should be processed"
     );
+    drop(conn);
 
     let conn = db::open_db()?;
     let (status, final_cursor, final_high_watermark): (String, i64, i64) = conn.query_row(

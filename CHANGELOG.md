@@ -1,10 +1,28 @@
 # Changelog
 
-## [0.7.21] - Unreleased
+## [0.7.22] - Unreleased
 
 ### Dependencies
 
 - Update the locked cookie, form_urlencoded, serde_json and url dependencies.
+
+## [0.7.21] - Unreleased
+
+### Added
+
+- Show pending, ready and retrying extraction tasks by kind in `remem status`.
+- Preview retention of dropped context candidates with `remem cleanup --dry-run --audit-retention`.
+
+### Changed
+
+- Keep SessionStart and capture commits in the WAL and checkpoint them in the background. On macOS, prefetch encrypted pages used by earlier sessions.
+- Let once workers pass bounded graph dependency checks without using slots reserved for ready work.
+- Count each Dream cluster against the once worker's four-item budget and resume unfinished jobs on the next claim.
+- Recover earlier tool and Stop spills in bounded background batches. The worker backs off failed records and keeps exhausted retries in the protected dead-letter queue.
+- Bound log rotation checks so logging a live hook no longer walks an entire directory of old spill files.
+- Narrow project context and duplicate-injection reads while preserving scope, ordering, and audit evidence.
+- Shorten new audit run IDs, retain session-qualified prompt keys and all candidates, and reuse system counters within each doctor report.
+- Consolidate the memory full-text index in small steps during worker cleanup checks.
 
 ## [0.7.20] - Unreleased
 

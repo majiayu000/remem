@@ -61,13 +61,13 @@ pub(crate) enum UserContextCandidateExtractResult {
 }
 
 pub(crate) async fn process(
+    conn: &mut Connection,
     task: &db::ExtractionTask,
 ) -> Result<UserContextCandidateExtractResult> {
-    let mut conn = db::open_db()?;
     let project = task.project.clone();
     let ai_profile = task.ai_profile.clone();
     let policy = crate::runtime_config::user_context_auto_promote_config()?.effective_policy();
-    process_with_generator_with_policy(&mut conn, task, &policy, move |prompt| {
+    process_with_generator_with_policy(conn, task, &policy, move |prompt| {
         let project = project.clone();
         let ai_profile = ai_profile.clone();
         async move {

@@ -146,7 +146,7 @@ struct Session {
 
 impl Session {
     fn open() -> Result<Self> {
-        let conn = crate::db::open_db_no_migrate()?;
+        let conn = crate::db::open_db_without_vector_maintenance()?;
         Ok(Self {
             db_version: conn.query_row("PRAGMA data_version", [], |row| row.get(0))?,
             conn,
@@ -175,14 +175,14 @@ impl Session {
             self.cache = None;
             crate::log::warn("context", &format!("reopening context store: {error:#}"));
             // Preserve the normal hook-specific database error output.
-            return super::render::generate_with_connection(invocation, true, branch, None);
+            return super::render::generate_with_connection(&invocation, true, || branch, None);
         }
         let cache = Cache::refresh(self.cache.take(), &self.conn, &invocation, &branch)
             .map_err(|e| crate::log::warn("context", &format!("cache disabled: {e:#}")))
             .ok();
         ACTIVE.set(cache);
         let result =
-            super::render::generate_with_connection(invocation, true, branch, Some(&self.conn));
+            super::render::generate_with_connection(&invocation, true, || branch, Some(&self.conn));
         let cache = ACTIVE.take();
         if result.is_ok() {
             self.cache = cache;

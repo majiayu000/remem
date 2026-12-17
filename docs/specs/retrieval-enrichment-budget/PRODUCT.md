@@ -28,9 +28,23 @@ billing unit used by those models and must not be presented as USD truth.
 - A once worker processes at most four potential AI work items across current
   extraction tasks, AI-backed durable jobs, and retrieval enrichment; it
   also stops admitting new work after 180 seconds.
+- Up to eight graph dependency waits can be handled locally in the same
+  invocation. Four tasks awaiting evidence review must leave capacity for
+  the next runnable task. Longer runs of waits leave capacity for other
+  extraction stages and durable jobs. Reviews stay open until resolved.
+- Graph evidence checks should scale with the selected project. Adding
+  unrelated active memories and pending reviews must leave the selected
+  source rows, their order and review decisions unchanged. A dependency
+  wait must not open another database or run embedding maintenance.
 - Ready extraction and durable-job lanes, and stage/host/project groups within
   them, receive service according to persisted fair claim order. Continuous
   capture cannot monopolize every once-worker admission (Refs #1105).
+- A queued Dream job must not spend one admission on a whole batch of model
+  requests. Each once-worker admission can handle at most one cluster.
+  Unfinished work stays pending in the same project slot and continues on
+  a later admission. Daemon and explicit Dream runs keep their normal batch.
+- When both queues have work, graph dependency checks must not hand every
+  usable slot to jobs while unrelated extraction is ready.
 - New or canonically changed memories still receive automatic enrichment.
 - A row stops automatic retries after three failed enrichment attempts.
 - Historical and exhausted rows remain stored, searchable through their
@@ -48,9 +62,9 @@ billing unit used by those models and must not be presented as USD truth.
   moves it to `exhausted`; automatic workers do not select `deferred` or
   `exhausted` rows.
 - The idle batch size is four. A once worker can therefore admit no more than
-  four separately queued potential-AI work items in total, even when multiple
-  queues have backlog. An admitted surface retains its own bounded internal
-  execution contract.
+  four potential-AI work items in total, including individual Dream clusters,
+  even when multiple queues have backlog. Provider retries within a model
+  request are outside this scheduling budget.
 - Doctor output separates pending, exhausted, and deferred counts. Deferred
   historical rows do not cause a warning or tell the operator to repeatedly
   run the worker.

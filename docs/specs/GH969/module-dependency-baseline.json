@@ -1017,24 +1017,6 @@
       ]
     },
     {
-      "source": "retrieval",
-      "target": "hook_runtime",
-      "sites": [
-        {
-          "path": "src/retrieval/embedding/config.rs",
-          "kind": "path",
-          "signature": "crate::hook_runtime",
-          "occurrence": 1
-        },
-        {
-          "path": "src/retrieval/embedding/config.rs",
-          "kind": "path",
-          "signature": "crate::hook_runtime",
-          "occurrence": 2
-        }
-      ]
-    },
-    {
       "source": "rules",
       "target": "adapter",
       "sites": [

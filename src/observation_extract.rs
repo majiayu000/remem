@@ -115,13 +115,15 @@ pub(crate) fn build_eval_extract_request(
     )
 }
 
-pub(crate) async fn process(task: &mut db::ExtractionTask) -> Result<ObservationExtractResult> {
-    let mut conn = db::open_db()?;
+pub(crate) async fn process(
+    conn: &mut Connection,
+    task: &mut db::ExtractionTask,
+) -> Result<ObservationExtractResult> {
     let project = task.project.clone();
     let ai_profile = task.ai_profile.clone();
     let session_id = task.session_id.clone();
     let host = task.host.clone();
-    process_with_extractor_in_range(&mut conn, task, move |prompt| {
+    process_with_extractor_in_range(conn, task, move |prompt| {
         let project = project.clone();
         let ai_profile = ai_profile.clone();
         async move {

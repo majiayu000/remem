@@ -1,6 +1,6 @@
 {
   "name": "remem",
-  "version": "0.7.21",
+  "version": "0.7.22",
   "description": "Persistent project memory for Codex through remem MCP and explicit hook activation.",
   "author": {
     "name": "majiayu000",
