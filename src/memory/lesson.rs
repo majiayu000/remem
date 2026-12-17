@@ -385,7 +385,8 @@ pub fn list_lessons_for_context(
         return Ok(vec![]);
     }
     let now = chrono::Utc::now().timestamp();
-    // Start from the lesson rank index and look up each memory by id.
+    // Keep the small ranked lesson set on the outer side. A reorderable
+    // join can start from every active memory on a fresh SQLite connection.
     let mut stmt = conn.prepare(&format!(
         "SELECT {cols},
                 l.memory_id, l.confidence, l.reinforcement_count, l.source_evidence,
@@ -393,7 +394,7 @@ pub fn list_lessons_for_context(
                 l.success_count, l.failure_count, l.recovery_count, l.correction_count,
                 l.revert_count
          FROM memory_lessons l
-         CROSS JOIN memories m ON l.memory_id = m.id
+         CROSS JOIN memories m ON m.id = l.memory_id
          WHERE m.memory_type = 'lesson'
            AND {current_filter}
            AND {policy_filter}

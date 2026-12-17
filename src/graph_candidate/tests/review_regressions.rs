@@ -203,3 +203,70 @@ fn graph_candidate_system_prompt_only_requests_promotable_edge_candidates() {
     assert!(!GRAPH_CANDIDATE_SYSTEM.contains("state_relation"));
     assert!(!GRAPH_CANDIDATE_SYSTEM.contains("type=claim"));
 }
+
+#[test]
+fn graph_evidence_reads_do_not_scale_with_unrelated_projects() -> Result<()> {
+    use super::super::source::{graph_source_memories_sql, PENDING_REVIEW_EVIDENCE_SQL};
+    use rusqlite::{Connection, Params, StatementStatus};
+
+    fn read(conn: &Connection, sql: &str, args: impl Params) -> Result<(Vec<i64>, i32)> {
+        let mut stmt = conn.prepare(sql)?;
+        let ids = stmt
+            .query_map(args, |row| row.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok((ids, stmt.get_status(StatementStatus::VmStep)))
+    }
+
+    let mut conn = graph_test_conn();
+    let task = graph_test_task(&mut conn, "graph-project-work")?;
+    let project = task.project.as_str();
+    let other = "/other";
+    for id in 1..=6 {
+        insert_graph_memory(&conn, if id == 2 || id == 3 { other } else { project }, id)?;
+    }
+    // All three routes, owner only, target only, legacy local, global, and
+    // a memory routed away from its source project.
+    conn.execute("UPDATE memories SET owner_key=?1 WHERE id=2", [project])?;
+    conn.execute(
+        "UPDATE memories SET target_project=?1 WHERE id=3",
+        [project],
+    )?;
+    conn.execute_batch(
+        "UPDATE memories SET owner_scope=NULL, owner_key=NULL, target_project=NULL WHERE id IN (4,5);
+         UPDATE memories SET scope='global' WHERE id=5;
+         UPDATE memories SET owner_key='/other', target_project='/other' WHERE id=6;",
+    )?;
+    let insert = "INSERT INTO memory_candidates
+         (id, project_id, scope, memory_type, topic_key, text, evidence_event_ids,
+          confidence, risk_class, review_status, created_at_epoch, updated_at_epoch)
+         VALUES (?1, ?2, 'project', 'decision', 'k' || ?1, 'text', '[1]',
+                 0.91, 'low', 'pending_review', 1, 1)";
+    conn.execute(insert, params![1, task.project_id])?;
+    let select = || -> Result<_> {
+        Ok([
+            read(&conn, &graph_source_memories_sql(), [project])?,
+            read(&conn, PENDING_REVIEW_EVIDENCE_SQL, [task.project_id])?,
+        ])
+    };
+    let before = select()?;
+    assert_eq!(before[0].0, [4, 3, 2, 1]);
+    assert_eq!(before[1].0, [1]);
+    conn.execute(
+        "INSERT INTO projects(workspace_id, project_path, project_key, created_at_epoch, updated_at_epoch)
+         SELECT workspace_id, '/other', '/other', 1, 1 FROM projects WHERE id=?1",
+        [task.project_id],
+    )?;
+    let other_id = conn.last_insert_rowid();
+    for id in 10..522 {
+        insert_graph_memory(&conn, other, id)?;
+        conn.execute(insert, params![id, other_id])?;
+    }
+    for ((ids, steps), (expected, baseline)) in select()?.into_iter().zip(before) {
+        assert_eq!(ids, expected);
+        assert!(
+            steps <= baseline + 128,
+            "VM steps grew from {baseline} to {steps}"
+        );
+    }
+    Ok(())
+}

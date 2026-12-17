@@ -6,6 +6,7 @@ use crate::{db, memory};
 use super::super::database::{
     check_declared_empty_surfaces, check_promotion_funnel, check_temporal_facts,
 };
+use super::super::types::DoctorStats;
 
 fn seed_review_gated_candidate(conn: &Connection, project: &str) -> anyhow::Result<()> {
     let capture = db::record_captured_event(
@@ -57,7 +58,7 @@ fn promotion_funnel_points_all_pending_candidates_to_review_flow() -> anyhow::Re
     let conn = db::open_db()?;
     seed_review_gated_candidate(&conn, "/repo/a")?;
 
-    let check = check_promotion_funnel(Some(&conn));
+    let check = check_promotion_funnel(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(
@@ -98,7 +99,7 @@ fn promotion_funnel_reports_summary_shadow_source_split() -> anyhow::Result<()> 
         [],
     )?;
 
-    let check = check_promotion_funnel(Some(&conn));
+    let check = check_promotion_funnel(Some(&DoctorStats::read(&conn)));
 
     assert!(
         check
@@ -116,7 +117,7 @@ fn declared_empty_surfaces_defers_zero_facts_cause_to_temporal_check() -> anyhow
     let conn = db::open_db()?;
     seed_review_gated_candidate(&conn, "/repo/a")?;
 
-    let check = check_declared_empty_surfaces(Some(&conn));
+    let check = check_declared_empty_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(
@@ -151,7 +152,7 @@ fn temporal_facts_distinguishes_review_gated_candidates_from_extraction_gap() ->
     )?;
     seed_review_gated_candidate(&conn, "/repo/a")?;
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(
@@ -200,7 +201,7 @@ fn temporal_facts_keeps_mixed_promoted_and_pending_candidates_on_extraction_gap(
         [],
     )?;
 
-    let check = check_temporal_facts(Some(&conn));
+    let check = check_temporal_facts(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(

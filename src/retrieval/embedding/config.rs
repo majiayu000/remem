@@ -19,10 +19,10 @@ fn read_embedding_config() -> Result<EmbeddingConfig> {
     // Hook processes cap the network deadline (GH-952): a slow provider must
     // degrade through the fallback chain inside the host's hook budget, never
     // hang SessionStart behind the full API timeout.
-    if crate::hook_runtime::hook_runtime_mode() {
+    if crate::runtime_config::hook_runtime_mode() {
         cap_hook_timeout(
             &mut config,
-            crate::hook_runtime::hook_embedding_timeout_secs()?,
+            crate::runtime_config::hook_embedding_timeout_secs()?,
         );
     }
     validate_config(&config)?;

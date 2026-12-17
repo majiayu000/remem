@@ -187,15 +187,13 @@ fn load_graph_source_events(
     Ok(events)
 }
 
-fn load_graph_source_memories(
-    conn: &Connection,
-    source_project: &str,
-    evidence_event_ids: &[i64],
-) -> Result<Vec<GraphSourceMemory>> {
-    let evidence_event_ids = evidence_event_ids.iter().copied().collect::<BTreeSet<_>>();
+// Restrict both graph reads to rowid lookups. Otherwise SQLite can walk
+// every active memory or pending review before testing the project.
+pub(super) fn graph_source_memories_sql() -> String {
+    let project_ids = crate::project_alias::project_candidate_ids_sql("memories", "?1");
     let current_filter =
         crate::memory::memory_current_filter_sql("m.status", "m.expires_at_epoch", false);
-    let mut stmt = conn.prepare(&format!(
+    format!(
         "SELECT m.id,
                 m.memory_type,
                 m.topic_key,
@@ -204,9 +202,10 @@ fn load_graph_source_memories(
                 COALESCE(m.evidence_event_ids, c.evidence_event_ids) AS evidence_event_ids,
                 m.state_key_id,
                 m.updated_at_epoch
-         FROM memories m
+         FROM memories m NOT INDEXED
          LEFT JOIN memory_candidates c ON c.id = m.source_candidate_id
-         WHERE {current_filter}
+         WHERE m.id IN ({project_ids})
+           AND {current_filter}
            AND (
                 (m.owner_scope = 'repo' AND m.owner_key = ?1)
                 OR m.target_project = ?1
@@ -217,7 +216,16 @@ fn load_graph_source_memories(
                 )
            )
          ORDER BY m.updated_at_epoch DESC, m.id DESC"
-    ))?;
+    )
+}
+
+fn load_graph_source_memories(
+    conn: &Connection,
+    source_project: &str,
+    evidence_event_ids: &[i64],
+) -> Result<Vec<GraphSourceMemory>> {
+    let evidence_event_ids = evidence_event_ids.iter().copied().collect::<BTreeSet<_>>();
+    let mut stmt = conn.prepare(&graph_source_memories_sql())?;
     let rows = stmt
         .query_map(params![source_project], |row| {
             Ok((
@@ -382,19 +390,19 @@ pub(super) fn graph_candidate_blocked_by_memory_candidates(
     Ok(None)
 }
 
+pub(super) const PENDING_REVIEW_EVIDENCE_SQL: &str = "SELECT id, evidence_event_ids
+     FROM memory_candidates NOT INDEXED
+     WHERE id IN (SELECT id FROM memory_candidates WHERE project_id = ?1)
+       AND review_status = 'pending_review'
+       AND evidence_event_ids IS NOT NULL";
+
 fn count_pending_memory_candidates_with_evidence_overlap(
     conn: &Connection,
     project_id: i64,
     evidence_event_ids: &[i64],
 ) -> Result<i64> {
     let evidence_event_ids = evidence_event_ids.iter().copied().collect::<BTreeSet<_>>();
-    let mut stmt = conn.prepare(
-        "SELECT id, evidence_event_ids
-         FROM memory_candidates
-         WHERE project_id = ?1
-           AND review_status = 'pending_review'
-           AND evidence_event_ids IS NOT NULL",
-    )?;
+    let mut stmt = conn.prepare(PENDING_REVIEW_EVIDENCE_SQL)?;
     let rows = stmt
         .query_map(params![project_id], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))

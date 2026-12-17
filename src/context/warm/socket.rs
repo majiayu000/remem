@@ -249,9 +249,26 @@ pub(crate) async fn serve() -> Result<()> {
     let mut session = Session::open()?;
     let threshold = monitor_wal(&session.conn)?;
     let mut checkpoint_at = None;
+    #[cfg(target_os = "macos")]
+    let mut last_growth = None;
     let mut idle_at = Instant::now() + IDLE;
     loop {
         if checkpoint_at.is_some_and(|t| Instant::now() >= t) {
+            #[cfg(target_os = "macos")]
+            {
+                // The first APFS writeback can stall even metadata reads.
+                // Keep accepting hooks between bounded WAL growth probes.
+                use crate::db::hook_wal::{defer_checkpoint, WAL_SAMPLE_INTERVAL};
+                match defer_checkpoint(&session.conn, &mut last_growth) {
+                    Ok(true) => {
+                        checkpoint_at = Some(Instant::now() + WAL_SAMPLE_INTERVAL);
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(e) => crate::log::warn("context", &format!("WAL probe failed: {e:#}")),
+                }
+                last_growth = None;
+            }
             checkpoint_at = None;
             if let Err(e) =
                 session
@@ -284,8 +301,8 @@ pub(crate) async fn serve() -> Result<()> {
         let now = Instant::now();
         idle_at = now + IDLE;
         if threshold > 0 && WAL_FRAMES.swap(0, Ordering::Relaxed) >= threshold {
-            // Allow an immediate duplicate to finish. Never extend an existing
-            // deadline, even when the listener stays busy.
+            // Allow an immediate duplicate to finish. Further requests must
+            // never push back a scheduled WAL check.
             checkpoint_at.get_or_insert(now + Duration::from_millis(50));
         }
     }

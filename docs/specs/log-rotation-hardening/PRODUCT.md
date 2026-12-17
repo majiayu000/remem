@@ -110,7 +110,8 @@ prepare/rotate/open/write path concurrency-aware and diagnosable:
    `remem.log`, the active-size threshold remains 10 MiB, and retention remains
    `.1`, `.2`, `.3`.
 2. Retention: after rotation, no suffix above the configured retention count is
-   left by the logger.
+   left by the logger. The logger owns the numbered files `.1` through `.100`.
+   Append work must stay bounded as unrelated files accumulate in the data directory.
 3. Concurrency: multiple independent `remem` processes crossing the threshold
    at the same time through `write_log()` do not lose the triggering log line,
    do not panic, and do not produce more retained files than configured.

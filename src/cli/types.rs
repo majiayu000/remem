@@ -86,6 +86,8 @@ macro_rules! define_commands {
 
 define_commands! {
     Host: HostCommands {
+        #[command(hide = true)]
+        CheckpointWal,
         /// Render SessionStart memory context for the current project.
         #[command(
             after_help = "Environment variables:\n  REMEM_CONTEXT_HOST: legacy host fallback when --host is omitted.\n  REMEM_CONTEXT_GATE: legacy gate fallback when neither --gate nor host config sets context_gate.\n  REMEM_CONTEXT_GATE_HOSTS: comma-separated hosts that use duplicate-injection gating.\n  REMEM_CONTEXT_SUPPRESS_SOURCES: hook sources suppressed when the context hash is unchanged.\n  REMEM_CONTEXT_DEBUG=1: include context rendering and gate diagnostics."
@@ -202,6 +204,9 @@ define_commands! {
             /// Emit a single JSON object with stable fields for scripts.
             #[arg(long)]
             json: bool,
+            /// Also count old dropped injection items and their references (read-only full audit scan).
+            #[arg(long, requires = "dry_run")]
+            audit_retention: bool,
             /// Purge archived failed queue rows older than DAYS. Defaults to 90 days when the flag is present.
             #[arg(long, value_name = "DAYS", num_args = 0..=1, default_missing_value = "90")]
             archived_failures: Option<i64>,

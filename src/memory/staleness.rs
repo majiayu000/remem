@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use super::Memory;
 use capabilities::StalenessCapabilities;
-use commit_queries::{later_commit_touches_file, source_commit_anchor_for_file_sessions};
+use commit_queries::{later_commit_touches_file, source_commit_anchors};
 use path::parse_file_list;
 
 mod capabilities;
@@ -201,26 +201,20 @@ fn source_anchor_for_memory(
     }
 
     let memory_branch = non_empty_trimmed(memory.branch.as_deref()).map(str::to_string);
-    let mut anchored_any = false;
-    for (file, max_epoch) in &file_epochs {
-        let Some(anchor) = source_commit_anchor_for_file_sessions(
-            conn,
-            &project,
-            &session_ids,
-            memory_branch.as_deref(),
-            *max_epoch,
-            file,
-            capabilities.git_commit_files_exists,
-        )?
-        else {
-            continue;
-        };
-        anchored_any = true;
+    let anchors = source_commit_anchors(
+        conn,
+        &project,
+        &session_ids,
+        memory_branch.as_deref(),
+        &file_epochs,
+        capabilities.git_commit_files_exists,
+    )?;
+    for (file, anchor) in &anchors {
         let branch_filter = memory_branch.as_deref().or(anchor.branch.as_deref());
         if later_commit_touches_file(
             conn,
             &project,
-            &anchor,
+            anchor,
             branch_filter,
             file,
             capabilities.git_commit_files_exists,
@@ -228,10 +222,10 @@ fn source_anchor_for_memory(
             return Ok("verify-before-trust");
         }
     }
-    if anchored_any {
-        Ok("tracked")
-    } else {
+    if anchors.is_empty() {
         Ok("untracked")
+    } else {
+        Ok("tracked")
     }
 }
 

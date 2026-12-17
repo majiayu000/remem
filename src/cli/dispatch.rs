@@ -32,9 +32,10 @@ pub(super) async fn run_cli(cli: Cli) -> Result<()> {
             | Commands::Observe { .. }
             | Commands::Summarize { .. }
     ) {
-        crate::hook_runtime::enter_hook_runtime_mode();
+        crate::runtime_config::hook::enter_hook_runtime_mode();
     }
     match cli.command {
+        Commands::CheckpointWal => db::hook_wal::checkpoint()?,
         Commands::Context {
             cwd,
             session_id,
@@ -82,7 +83,7 @@ pub(super) async fn run_cli(cli: Cli) -> Result<()> {
                 )
                 .await?;
             } else {
-                worker::run(args.once, 2000).await?;
+                worker::run_with_hook_recovery(args.once, 2000, recover_hook_spills).await?;
             }
         }
         Commands::Mcp => mcp::run_mcp_server().await?,
@@ -97,7 +98,8 @@ pub(super) async fn run_cli(cli: Cli) -> Result<()> {
             dry_run,
             json,
             archived_failures,
-        } => run_cleanup(dry_run, json, archived_failures)?,
+            audit_retention,
+        } => run_cleanup(dry_run, json, archived_failures, audit_retention)?,
         Commands::DreamBackfill(args) => run_dream_backfill(args)?,
         Commands::SyncMemory { cwd } => {
             let cwd = resolve_cwd_arg(cwd);
@@ -398,6 +400,18 @@ pub(super) async fn run_cli(cli: Cli) -> Result<()> {
     Ok(())
 }
 
+fn recover_hook_spills(conn: &rusqlite::Connection) {
+    if let Err(error) = crate::observe::replay_spilled_capture_events(conn) {
+        crate::log::error(
+            "worker",
+            &format!("capture spill recovery failed: {error:#}"),
+        );
+    }
+    if let Err(error) = crate::summarize::replay_summary_spills(conn) {
+        crate::log::error("worker", &format!("Stop spill recovery failed: {error:#}"));
+    }
+}
+
 fn should_skip_rules_action(action: &RulesAction, hooks_disabled: bool) -> bool {
     hooks_disabled && matches!(action, RulesAction::Eval { .. })
 }
@@ -414,5 +428,32 @@ mod tests {
         assert!(should_skip_rules_action(&eval, true));
         assert!(!should_skip_rules_action(&eval, false));
         assert!(!should_skip_rules_action(&list, true));
+    }
+
+    #[test]
+    fn worker_recovers_stop_even_when_the_observe_queue_is_unreadable() -> anyhow::Result<()> {
+        let _dir = db::test_support::ScopedTestDataDir::new_offline("worker-recover-spills");
+        let conn = db::open_db()?;
+        let data = db::data_dir();
+        std::fs::create_dir(data.join("capture-spill.jsonl"))?;
+        let line = crate::db::spill_crypto::encode_json_line(&serde_json::json!({
+            "version": 2,
+            "input": serde_json::json!({"session_id":"worker-recovery","cwd":data}).to_string(),
+            "host":"codex-cli", "profile":null, "db_error":"busy", "created_at_epoch":1,
+        }))?;
+        let path = data.join("summary-hook-spill.jsonl");
+        std::fs::write(&path, line)?;
+        recover_hook_spills(&conn);
+        assert!(data.join("capture-spill.jsonl").is_dir());
+        assert!(!path.exists());
+        recover_hook_spills(&conn);
+        let count: i64 = conn.query_row(
+            "SELECT count(*) FROM captured_events
+             WHERE event_type='session_stop' AND session_id='worker-recovery'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, 1);
+        Ok(())
     }
 }

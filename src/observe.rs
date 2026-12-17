@@ -13,3 +13,4 @@ pub use cursor::{observe_cursor, observe_cursor_bytes};
 pub use hook::observe;
 pub use path::short_path;
 pub use session_init::session_init;
+pub(crate) use spill::replay_spilled_capture_events;

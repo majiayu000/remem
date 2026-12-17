@@ -8,6 +8,37 @@ fn setup_conn() -> anyhow::Result<Connection> {
     Ok(conn)
 }
 
+#[test]
+fn system_counts_and_failures_are_shared_for_one_report_only() -> anyhow::Result<()> {
+    let conn = setup_conn()?;
+    let first = DoctorStats::read(&conn);
+    assert!(first.system.is_ok());
+
+    // Shadow the source after the first read, then restore it before the
+    // failed report finishes. Neither change should affect an in-flight report.
+    conn.execute_batch("CREATE TEMP TABLE captured_events(id INTEGER)")?;
+    let failed = DoctorStats::read(&conn);
+    let error = failed.system.as_ref().unwrap_err().to_string();
+    assert!(error.contains("inserted_at_epoch"), "{error}");
+    assert_eq!(check_raw_archive_ingest(Some(&first)).icon(), "ok");
+    assert_eq!(check_capture_drops(Some(&first)).icon(), "ok");
+
+    conn.execute_batch("DROP TABLE temp.captured_events")?;
+    let queue = check_pending_queue(Some(&failed));
+    let capture = check_capture_drops(Some(&failed));
+    assert_eq!(queue.icon(), "WARN");
+    assert_eq!(queue.detail, format!("cannot load queue stats: {error}"));
+    assert_eq!(capture.icon(), "WARN");
+    assert_eq!(
+        capture.detail,
+        format!("cannot load capture drop stats: {error}")
+    );
+
+    let recovered = DoctorStats::read(&conn);
+    assert_eq!(check_capture_drops(Some(&recovered)).icon(), "ok");
+    Ok(())
+}
+
 fn record_capture(conn: &Connection) -> anyhow::Result<()> {
     crate::db::record_captured_event(
         conn,
@@ -41,7 +72,7 @@ fn declared_empty_surfaces_warns_when_source_data_exists_without_rows() -> anyho
     )?;
     record_capture(&conn)?;
 
-    let check = check_declared_empty_surfaces(Some(&conn));
+    let check = check_declared_empty_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Warn));
     assert!(check.detail.contains("memory_facts=0"));
@@ -54,7 +85,7 @@ fn declared_empty_surfaces_warns_when_source_data_exists_without_rows() -> anyho
 fn legacy_surfaces_are_ok_when_retired_surfaces_are_empty() -> anyhow::Result<()> {
     let conn = setup_conn()?;
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Ok));
     // `Check.detail` is emitted verbatim by both doctor text and JSON output.
@@ -83,7 +114,7 @@ fn legacy_surfaces_fail_on_retire_blockers() -> anyhow::Result<()> {
         [],
     )?;
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Fail));
     // The same exact detail reaches both doctor text and JSON output.
@@ -128,7 +159,7 @@ fn legacy_surfaces_do_not_offer_migration_for_migrated_or_archived_history() -> 
         [archived_id],
     )?;
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Ok), "{}", check.detail);
     assert!(check.detail.contains("pending_observations rows=2"));
@@ -152,7 +183,7 @@ fn legacy_surfaces_unknown_host_remediation_includes_explicit_host_overrides() -
         None,
     )?;
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
     let human_detail = format!("[{}] {}: {}", check.icon(), check.name, check.detail);
     let json = serde_json::to_value(crate::doctor::types::CheckJson {
         name: check.name,
@@ -193,7 +224,7 @@ fn legacy_surfaces_ignore_archived_summary_jobs_as_blockers() -> anyhow::Result<
         [],
     )?;
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Ok), "{}", check.detail);
     assert!(check.detail.contains("summary_jobs rows=1"));
@@ -224,7 +255,7 @@ fn legacy_surfaces_ignore_upgrade_summary_rejections_but_report_worker_rejection
         )?;
     }
 
-    let check = check_legacy_surfaces(Some(&conn));
+    let check = check_legacy_surfaces(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Fail), "{}", check.detail);
     assert!(check.detail.contains("summary_jobs rows=2"));
@@ -253,7 +284,7 @@ fn promotion_funnel_warns_when_observations_do_not_create_candidates() -> anyhow
         1,
     )?;
 
-    let check = check_promotion_funnel(Some(&conn));
+    let check = check_promotion_funnel(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Warn));
     assert!(check.detail.contains("captured_events=1 -> observations=1"));
@@ -292,7 +323,7 @@ fn promotion_funnel_warns_when_all_candidates_stay_pending_review() -> anyhow::R
         [],
     )?;
 
-    let check = check_promotion_funnel(Some(&conn));
+    let check = check_promotion_funnel(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Warn));
     assert!(check.detail.contains("candidates=1"));
@@ -339,7 +370,7 @@ fn promotion_funnel_warns_when_a_few_approvals_hide_a_stalled_pipeline() -> anyh
         )?;
     }
 
-    let check = check_promotion_funnel(Some(&conn));
+    let check = check_promotion_funnel(Some(&DoctorStats::read(&conn)));
 
     assert!(matches!(check.status, Status::Warn), "{}", check.detail);
     assert!(

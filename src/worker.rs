@@ -28,12 +28,14 @@ const EMBEDDING_BACKFILL_IDLE_BATCH_SIZE: i64 = 128;
 const RULE_COMPILATION_SWEEP_INTERVAL_SECS: u64 = 60;
 const RETRIEVAL_ENRICHMENT_INTERVAL: Duration = Duration::from_secs(60);
 const ONCE_WORKER_MAX_WORK_ITEMS: usize = 4;
+const ONCE_WORKER_MAX_DEPENDENCY_WAITS: usize = 8;
 const ONCE_WORKER_MAX_ELAPSED: Duration = Duration::from_secs(180);
 
 struct WorkerRunBudget {
     once: bool,
     started_at: Instant,
     work_items: usize,
+    dependency_waits: usize,
 }
 
 impl WorkerRunBudget {
@@ -42,6 +44,7 @@ impl WorkerRunBudget {
             once,
             started_at,
             work_items: 0,
+            dependency_waits: 0,
         }
     }
 
@@ -57,6 +60,43 @@ impl WorkerRunBudget {
 
     fn record_work_items(&mut self, count: usize) {
         self.work_items = self.work_items.saturating_add(count);
+    }
+
+    fn allows_graph(&self) -> bool {
+        !self.once || self.dependency_waits < ONCE_WORKER_MAX_DEPENDENCY_WAITS
+    }
+
+    async fn run_extraction(
+        &mut self,
+        conn: &mut rusqlite::Connection,
+        lease_owner: &str,
+    ) -> Result<bool> {
+        use crate::extraction_worker::{run_next, ExtractionStep};
+
+        loop {
+            match run_next(
+                conn,
+                lease_owner,
+                JOB_LEASE_SECS,
+                EXTRACTION_TASK_TIMEOUT_SECS,
+                self.allows_graph(),
+            )
+            .await?
+            {
+                ExtractionStep::Idle => return Ok(false),
+                ExtractionStep::DependencyWait if self.once => {
+                    // The claim moved dispatch history, but a dependency check
+                    // must not hand the entire extraction turn to queued jobs.
+                    self.dependency_waits += 1;
+                    if self.exhaustion_reason(Instant::now()).is_none() {
+                        continue;
+                    }
+                }
+                ExtractionStep::DependencyWait => {}
+                ExtractionStep::WorkItem => self.record_work_items(1),
+            }
+            return Ok(true);
+        }
     }
 
     fn exhaustion_reason(&self, now: Instant) -> Option<&'static str> {
@@ -79,10 +119,11 @@ fn stop_for_exhausted_once_budget(run_budget: &WorkerRunBudget, now: Instant) ->
     crate::log::info(
         "worker",
         &format!(
-            "once budget exhausted reason={reason} work_items={} max_work_items={} max_elapsed_secs={}",
+            "once budget exhausted reason={reason} work_items={} max_work_items={} max_elapsed_secs={} dependency_waits={}",
             run_budget.work_items,
             ONCE_WORKER_MAX_WORK_ITEMS,
             ONCE_WORKER_MAX_ELAPSED.as_secs(),
+            run_budget.dependency_waits,
         ),
     );
     true
@@ -312,7 +353,16 @@ pub async fn run_exact_replay(
     Ok(())
 }
 
+/// Run database-backed work without attaching a host's file queues.
 pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
+    run_with_hook_recovery(once, idle_sleep_ms, |_| {}).await
+}
+
+pub(crate) async fn run_with_hook_recovery(
+    once: bool,
+    idle_sleep_ms: u64,
+    recover_hook_spills: fn(&rusqlite::Connection),
+) -> Result<()> {
     let started_at_epoch = chrono::Utc::now().timestamp();
     let mode = if once { "once" } else { "daemon" };
     let lease_owner = db::current_worker_owner(
@@ -341,6 +391,8 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
     let mut run_budget = WorkerRunBudget::new(once, Instant::now());
     let mut cleanup_probe_schedule =
         admission::IntervalAdmission::new(once, Instant::now(), cleanup::CLEANUP_PROBE_INTERVAL);
+    let mut spill_schedule =
+        admission::IntervalAdmission::new(once, Instant::now(), Duration::from_secs(60));
     let mut next_rule_compilation_sweep_at = Instant::now();
     loop {
         if Instant::now() >= next_rule_compilation_sweep_at {
@@ -375,6 +427,11 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
         }
         let mut conn = db::open_db()?;
         record_worker_heartbeat(&conn, &lease_owner, started_at_epoch)?;
+        let now = Instant::now();
+        if spill_schedule.is_due(now) {
+            spill_schedule.record_attempt(now);
+            recover_hook_spills(&conn);
+        }
         recover_expired_jobs(&conn)?;
         let recovered_extraction = db::release_expired_extraction_task_leases(&conn)?;
         if recovered_extraction > 0 {
@@ -389,7 +446,7 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
         db::maintain_failure_lifecycle(&conn)?;
         let cleanup_probe_now = Instant::now();
         if let Some(decision) =
-            cleanup::enqueue_if_due(&conn, &mut cleanup_probe_schedule, cleanup_probe_now)?
+            cleanup::probe_if_due(&conn, &mut cleanup_probe_schedule, cleanup_probe_now)?
         {
             crate::log::info(
                 "worker",
@@ -478,16 +535,9 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
         if stop_for_exhausted_once_budget(&run_budget, Instant::now()) {
             break;
         }
-        let extraction_first = db::preferred_worker_queue(&conn)? != Some(db::WorkerQueue::Job);
-        if extraction_first
-            && crate::extraction_worker::run_next(
-                &lease_owner,
-                JOB_LEASE_SECS,
-                EXTRACTION_TASK_TIMEOUT_SECS,
-            )
-            .await?
-        {
-            run_budget.record_work_items(1);
+        let preferred = db::preferred_worker_queue(&conn)?;
+        let extraction_first = preferred != Some(db::WorkerQueue::Job);
+        if extraction_first && run_budget.run_extraction(&mut conn, &lease_owner).await? {
             continue;
         }
 
@@ -509,12 +559,24 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
 
             let timed = tokio::time::timeout(
                 Duration::from_secs(JOB_TIMEOUT_SECS),
-                job::process_job(&job),
+                job::process_job(&job, once),
             )
             .await;
             let conn = db::open_db()?;
             match timed {
-                Ok(Ok(())) => {
+                Ok(Ok(job::JobStep::MoreDreamClusters)) => {
+                    db::continue_dream_job(&conn, job.id, &lease_owner).inspect_err(|error| {
+                        crate::log::error(
+                            "worker",
+                            &format!("job transition failed id={} operation=continue_dream expected_owner={lease_owner} error={error}", job.id),
+                        );
+                    })?;
+                    crate::log::info(
+                        "worker",
+                        &format!("Dream job id={} has more clusters pending", job.id),
+                    );
+                }
+                Ok(Ok(job::JobStep::Done)) => {
                     mark_successful_job(&conn, job.id, job.job_type, &job.project, &lease_owner)?;
                 }
                 Ok(Err(e)) => {
@@ -556,18 +618,19 @@ pub async fn run(once: bool, idle_sleep_ms: u64) -> Result<()> {
             if stop_for_exhausted_once_budget(&run_budget, Instant::now()) {
                 break;
             }
-            if crate::extraction_worker::run_next(
-                &lease_owner,
-                JOB_LEASE_SECS,
-                EXTRACTION_TASK_TIMEOUT_SECS,
-            )
-            .await?
-            {
-                run_budget.record_work_items(1);
+            if run_budget.run_extraction(&mut conn, &lease_owner).await? {
                 continue;
             }
         }
 
+        // Work hidden by this pass's graph cap does not make the worker idle.
+        if !run_budget.allows_graph() && preferred.is_some() {
+            crate::log::info(
+                "worker",
+                "once graph wait limit reached with work still due",
+            );
+            break;
+        }
         let enrichment_now = Instant::now();
         if retrieval_enrichment_schedule.is_due(enrichment_now) {
             let outcome = crate::memory::retrieval_enrichment::run_idle_retrieval_enrichment(

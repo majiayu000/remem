@@ -173,7 +173,15 @@ fn replay_identical_spill_retry_appends_partial_second_legacy_event() -> anyhow:
     assert_eq!(partial_events, 1);
 
     conn.execute_batch("DROP TRIGGER fail_second_legacy_event;")?;
-    assert_eq!(replay_spilled_capture_events(&conn)?, 1);
+    assert_eq!(
+        replay_spilled_capture_events(&conn)?,
+        0,
+        "retry must back off"
+    );
+    assert_eq!(
+        super::replay_capture_batch(&conn, chrono::Utc::now().timestamp() + 61)?,
+        1
+    );
     let replayed_captured: i64 = conn.query_row(
         "SELECT COUNT(*) FROM captured_events WHERE session_id = 'session-identical-partial'",
         [],
@@ -467,7 +475,7 @@ fn replay_legacy_spill_preserves_synthesized_id_after_partial_failure() -> anyho
     assert!(failed_spill.contains(r#""event_id":"tool_result-legacy-spill-"#));
 
     conn.execute_batch("DROP TRIGGER fail_legacy_events_insert;")?;
-    let replayed = replay_spilled_capture_events(&conn)?;
+    let replayed = super::replay_capture_batch(&conn, chrono::Utc::now().timestamp() + 61)?;
 
     assert_eq!(replayed, 1);
     let replayed_captures: i64 = conn.query_row(
