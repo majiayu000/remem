@@ -39,6 +39,8 @@ billing unit used by those models and must not be presented as USD truth.
   requests. Each once-worker admission can handle at most one cluster.
   Unfinished work stays pending in the same project slot and continues on
   a later admission. Daemon and explicit Dream runs keep their normal batch.
+- When both queues have work, graph dependency checks must not hand every
+  usable slot to jobs while unrelated extraction is ready.
 - New or canonically changed memories still receive automatic enrichment.
 - A row stops automatic retries after three failed enrichment attempts.
 - Historical and exhausted rows remain stored, searchable through their

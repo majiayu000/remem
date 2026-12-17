@@ -160,16 +160,10 @@ async fn four_graph_waits_leave_capacity_and_resume_after_review() -> anyhow::Re
     Ok(())
 }
 
-#[tokio::test]
-async fn long_wait_streak_admits_other_extraction_within_budget() -> anyhow::Result<()> {
-    let dir = ScopedTestDataDir::new_offline("once-wait-streak");
-    let conn = db::open_db()?;
-    let stub = dir.path.join("codex-stub");
-    super::install_stub_codex(&stub);
-    configure_codex_stub(stub.to_str().unwrap())?;
+fn queue_blocked_graph_and_ready_links(conn: &rusqlite::Connection) -> anyhow::Result<()> {
     for n in 0..9 {
         queue_graph(
-            &conn,
+            conn,
             &format!("/tmp/waits-{n}"),
             &format!("waiting-{n}"),
             true,
@@ -177,7 +171,7 @@ async fn long_wait_streak_admits_other_extraction_within_budget() -> anyhow::Res
     }
     for n in 0..6 {
         db::record_captured_event(
-            &conn,
+            conn,
             &db::CaptureEventInput {
                 host: "codex-cli",
                 session_id: &format!("link-{n}"),
@@ -195,6 +189,38 @@ async fn long_wait_streak_admits_other_extraction_within_budget() -> anyhow::Res
         "UPDATE extraction_tasks SET priority = 1 WHERE task_kind = 'graph_candidate'",
         [],
     )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn graph_waits_do_not_give_all_extraction_turns_to_jobs() -> anyhow::Result<()> {
+    let _dir = ScopedTestDataDir::new_offline("once-wait-and-jobs");
+    let conn = db::open_db()?;
+    queue_blocked_graph_and_ready_links(&conn)?;
+    for n in 0..4 {
+        super::enqueue_worker_job(&conn, db::JobType::Compress, &format!("/jobs-{n}"))?;
+    }
+    run(true, 10).await?;
+    let counts: (i64, i64, i64) = conn.query_row(
+        "SELECT SUM(next_retry_epoch IS NOT NULL AND task_kind = 'graph_candidate'),
+                SUM(status = 'done' AND task_kind = 'captured_git_link'),
+                (SELECT COUNT(*) FROM jobs WHERE job_type = 'compress' AND state = 'done')
+         FROM extraction_tasks",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    assert_eq!(counts, (8, 2, 2));
+    Ok(())
+}
+
+#[tokio::test]
+async fn long_wait_streak_admits_other_extraction_within_budget() -> anyhow::Result<()> {
+    let dir = ScopedTestDataDir::new_offline("once-wait-streak");
+    let conn = db::open_db()?;
+    let stub = dir.path.join("codex-stub");
+    super::install_stub_codex(&stub);
+    configure_codex_stub(stub.to_str().unwrap())?;
+    queue_blocked_graph_and_ready_links(&conn)?;
     run(true, 10).await?;
     let counts: (i64, i64, i64) = conn.query_row(
         "SELECT SUM(next_retry_epoch IS NOT NULL AND task_kind = 'graph_candidate'),

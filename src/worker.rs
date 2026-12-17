@@ -73,22 +73,30 @@ impl WorkerRunBudget {
     ) -> Result<bool> {
         use crate::extraction_worker::{run_next, ExtractionStep};
 
-        match run_next(
-            conn,
-            lease_owner,
-            JOB_LEASE_SECS,
-            EXTRACTION_TASK_TIMEOUT_SECS,
-            self.allows_graph(),
-        )
-        .await?
-        {
-            ExtractionStep::Idle => return Ok(false),
-            ExtractionStep::DependencyWait => {
-                self.dependency_waits = self.dependency_waits.saturating_add(1);
+        loop {
+            match run_next(
+                conn,
+                lease_owner,
+                JOB_LEASE_SECS,
+                EXTRACTION_TASK_TIMEOUT_SECS,
+                self.allows_graph(),
+            )
+            .await?
+            {
+                ExtractionStep::Idle => return Ok(false),
+                ExtractionStep::DependencyWait if self.once => {
+                    // The claim moved dispatch history, but a dependency check
+                    // must not hand the entire extraction turn to queued jobs.
+                    self.dependency_waits += 1;
+                    if self.exhaustion_reason(Instant::now()).is_none() {
+                        continue;
+                    }
+                }
+                ExtractionStep::DependencyWait => {}
+                ExtractionStep::WorkItem => self.record_work_items(1),
             }
-            ExtractionStep::WorkItem => self.record_work_items(1),
+            return Ok(true);
         }
-        Ok(true)
     }
 
     fn exhaustion_reason(&self, now: Instant) -> Option<&'static str> {

@@ -65,6 +65,9 @@ enrichment lane remains rate-limited independently.
 
 Only a graph dependency wait determined before generation and durably
 rescheduled under the current lease is exempt from the shared item count.
+On a once-worker extraction turn, check the admission deadline and continue
+past these waits to the first work item or an empty eligible set. Persist
+every claim in dispatch history. Resume normal lane selection after the turn.
 Track at most eight such waits per once run. After eight, exclude graph tasks
 from subsequent claims in this run. Continue admitting other extraction and
 job work under the original deadline. When the graph cap hides ready work,
