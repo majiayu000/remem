@@ -310,6 +310,8 @@ mod tests {
 
     #[test]
     fn fts_search_context_null_is_fingerprinted_as_empty() -> Result<()> {
+        // Both fingerprints must see the same embedding provider.
+        let _dir = crate::db::test_support::ScopedTestDataDir::new("gate-fts");
         let null_conn = setup_conn(None)?;
         let empty_conn = setup_conn(Some(""))?;
 
