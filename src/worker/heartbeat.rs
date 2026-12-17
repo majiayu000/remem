@@ -19,7 +19,7 @@ impl Registration {
 
 impl Drop for Registration {
     fn drop(&mut self) {
-        if let Err(error) = db::open_db_no_migrate()
+        if let Err(error) = db::open_db_without_vector_maintenance()
             .and_then(|conn| db::retire_worker_heartbeat(&conn, &self.owner, self.pid))
         {
             crate::log::error(

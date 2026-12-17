@@ -79,6 +79,8 @@ async fn observe_spills_projection_failure_and_replays_capture_once() -> anyhow:
     observe_input(&replay_trigger, Some("claude-code")).await?;
 
     let conn = db::open_db()?;
+    assert!(db::data_dir().join("capture-spill.jsonl").exists());
+    assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 1);
     let replayed_captures: i64 = conn.query_row(
         "SELECT COUNT(*) FROM captured_events WHERE session_id = 'sess-persist-fail'",
         [],
@@ -153,6 +155,8 @@ async fn observe_spills_projection_failure_and_replays_capture_once() -> anyhow:
     observe_input(&replay_trigger, Some("claude-code")).await?;
 
     let conn = db::open_db()?;
+    assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 0);
+    assert!(!db::data_dir().join("capture-spill.jsonl").exists());
     let retry_replayed_events: i64 = conn.query_row(
         "SELECT COUNT(*) FROM events WHERE session_id = 'sess-persist-fail'",
         [],

@@ -8,16 +8,9 @@ pub(super) fn push_owner_included_filter(
     conditions: &mut Vec<String>,
     params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
 ) -> Result<()> {
-    let clauses = push_owner_value_clauses(conn, project, idx, params)?;
-    conditions.push(clauses.included());
-    Ok(())
+    push_owner_included_filter_indexed(conn, project, "memories", idx, conditions, params)
 }
 
-/// Same rows as [`push_owner_included_filter`], plus a rowid prefilter so
-/// SQLite reaches the project's memories through the owner, target and legacy
-/// project indexes. The three-way OR alone makes the planner walk every
-/// active memory through the status index, decrypting the whole table on each
-/// context query (about 150ms per channel on a store with 100k memories).
 pub(super) fn push_owner_included_filter_indexed(
     conn: &Connection,
     project: &str,
@@ -26,67 +19,35 @@ pub(super) fn push_owner_included_filter_indexed(
     conditions: &mut Vec<String>,
     params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
 ) -> Result<()> {
-    let clauses = push_owner_value_clauses(conn, project, idx, params)?;
-    conditions.push(clauses.candidate_ids(table_ref));
-    conditions.push(clauses.included());
+    let paths = bind_project_paths(conn, project, idx, params)?;
+    let ids = crate::project_alias::project_candidate_ids_sql("memories", &paths);
+    conditions.push(format!("{table_ref}.id IN ({ids})"));
+    conditions.push(included_owner_sql(&paths));
     Ok(())
 }
 
-struct OwnerValueClauses {
-    owner: String,
-    target: String,
-    legacy: String,
+fn included_owner_sql(paths: &str) -> String {
+    // Unary + keeps SQLite from scanning all repos via the owner_scope
+    // prefix. The project indexes supply rowids for these ownership checks.
+    format!(
+        "((owner_scope = 'repo' AND owner_key IN ({paths}))
+          OR (+owner_scope = 'repo' AND target_project IN ({paths}))
+          OR (+owner_scope IS NULL AND project IN ({paths})
+              AND COALESCE(scope, 'project') != 'global'))"
+    )
 }
 
-impl OwnerValueClauses {
-    fn included(&self) -> String {
-        format!(
-            "((owner_scope = 'repo' AND {}) \
-              OR (+owner_scope = 'repo' AND {}) \
-              OR (+owner_scope IS NULL AND {} \
-                  AND COALESCE(scope, 'project') != 'global'))",
-            self.owner, self.target, self.legacy
-        )
-    }
-
-    // Each branch is a superset of its `included` counterpart and names only
-    // its own indexed column, so the planner picks that column's index.
-    fn candidate_ids(&self, table_ref: &str) -> String {
-        format!(
-            "{table_ref}.id IN (
-                 SELECT id FROM memories WHERE owner_scope = 'repo' AND {}
-                 UNION SELECT id FROM memories WHERE {}
-                 UNION SELECT id FROM memories WHERE {})",
-            self.owner, self.target, self.legacy
-        )
-    }
-}
-
-fn push_owner_value_clauses(
+fn bind_project_paths(
     conn: &Connection,
     project: &str,
     idx: &mut usize,
     params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
-) -> Result<OwnerValueClauses> {
-    let (owner, next) =
-        crate::project_alias::push_project_value_filter(conn, "owner_key", project, *idx, params)?;
-    *idx = next;
-    let (target, next) = crate::project_alias::push_project_value_filter(
-        conn,
-        "target_project",
-        project,
-        *idx,
-        params,
-    )?;
-    *idx = next;
-    let (legacy, next) =
-        crate::project_alias::push_project_value_filter(conn, "project", project, *idx, params)?;
-    *idx = next;
-    Ok(OwnerValueClauses {
-        owner,
-        target,
-        legacy,
-    })
+) -> Result<String> {
+    let paths = crate::project_alias::project_filter_values(conn, project)?;
+    params.push(Box::new(serde_json::to_string(&paths)?));
+    let values = format!("SELECT value FROM json_each(?{idx})");
+    *idx += 1;
+    Ok(values)
 }
 
 pub(super) fn push_owner_excluded_filter(
@@ -96,8 +57,8 @@ pub(super) fn push_owner_excluded_filter(
     conditions: &mut Vec<String>,
     params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
 ) -> Result<()> {
-    let clauses = push_owner_value_clauses(conn, project, idx, params)?;
-    conditions.push(format!("NOT {}", clauses.included()));
+    let paths = bind_project_paths(conn, project, idx, params)?;
+    conditions.push(format!("NOT {}", included_owner_sql(&paths)));
     Ok(())
 }
 

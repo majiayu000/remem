@@ -115,7 +115,10 @@ Rules:
 - Before any active-size short-circuit, remove every suffix above
   `max_rotated_files` that exists from prior higher-retention settings so
   reduced retention takes effect immediately even when `remem.log` is below
-  `max_bytes`.
+  `max_bytes`. Check at most `MAX_LOG_ROTATED_FILES` directory entries before
+  switching to direct probes of canonical suffixes through that same limit,
+  including gaps. This bounds work inside the write lock without forcing a
+  probe of every possible suffix for a nearly empty directory.
 - If active size is below `max_bytes` after stale-suffix cleanup, do not rotate
   the active file.
 - If `max_rotated_files == 0`, remove the active file instead of renaming it

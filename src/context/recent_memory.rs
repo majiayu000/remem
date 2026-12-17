@@ -11,16 +11,11 @@ use super::query::{map_context_memory_row, ContextMemoryRow, MEMORY_OWNER_COLS};
 pub(super) fn query_owner_included_memory_rows(
     conn: &Connection,
     project: &str,
-    query: Option<&str>,
     current_branch: Option<&str>,
     excluded_types: &[&str],
-    offset: i64,
-    limit: i64,
+    target: usize,
+    visibility_epoch: i64,
 ) -> Result<Vec<ContextMemoryRow>> {
-    if offset < 0 || limit <= 0 || query.is_some_and(|value| value.trim().is_empty()) {
-        return Ok(vec![]);
-    }
-
     let mut conditions = Vec::new();
     let mut params: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
     let mut idx = 1;
@@ -41,28 +36,25 @@ pub(super) fn query_owner_included_memory_rows(
         idx += 1;
     }
 
-    if let Some(query) = query {
-        let like_pattern = format!("%{query}%");
-        conditions.push(format!("(title LIKE ?{idx} OR content LIKE ?{idx})"));
-        params.push(Box::new(like_pattern));
-        idx += 1;
-    }
-
     push_excluded_type_filter(excluded_types, &mut idx, &mut conditions, &mut params);
-    params.push(Box::new(limit));
-    params.push(Box::new(offset));
     let sql = format!(
-        "SELECT {}, {} FROM memories \
+        "SELECT {}, {} FROM memories NOT INDEXED \
          WHERE {} \
-         ORDER BY updated_at_epoch DESC, id ASC LIMIT ?{} OFFSET ?{}",
+         ORDER BY updated_at_epoch DESC, id ASC LIMIT ?{idx}",
         memory::MEMORY_COLS,
         MEMORY_OWNER_COLS,
         conditions.join(" AND "),
-        idx,
-        idx + 1,
     );
     let mut stmt = conn.prepare(&sql)?;
-    let refs = crate::db::to_sql_refs(&params);
-    let rows = stmt.query_map(refs.as_slice(), map_context_memory_row)?;
-    crate::db::query::collect_rows(rows)
+    super::g2_backfill::fetch_until_admitted(
+        conn,
+        target,
+        |limit| {
+            params.push(Box::new(limit));
+            let refs = crate::db::to_sql_refs(&params);
+            stmt.query_map(refs.as_slice(), map_context_memory_row)
+        },
+        |row| row.memory.id,
+        visibility_epoch,
+    )
 }

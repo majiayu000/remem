@@ -104,7 +104,43 @@ pub struct CandidatePromotionStat {
     pub last_7_days: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub(crate) struct PendingExtractionStats {
+    pub task_kind: String,
+    pub pending: i64,
+    pub ready: i64,
+    pub retrying: i64,
+    pub oldest_created_at_epoch: i64,
+}
+
+fn pending_extraction_by_kind(conn: &Connection, now: i64) -> Result<Vec<PendingExtractionStats>> {
+    let mut stmt = conn.prepare(
+        "SELECT task_kind, COUNT(*),
+                COUNT(*) FILTER (WHERE next_retry_epoch IS NULL OR next_retry_epoch <= ?1),
+                COUNT(*) FILTER (WHERE attempts > 0), MIN(created_at_epoch)
+         FROM extraction_tasks WHERE status = 'pending'
+         GROUP BY task_kind ORDER BY COUNT(*) DESC, task_kind",
+    )?;
+    let rows = stmt.query_map([now], |row| {
+        Ok(PendingExtractionStats {
+            task_kind: row.get(0)?,
+            pending: row.get(1)?,
+            ready: row.get(2)?,
+            retrying: row.get(3)?,
+            oldest_created_at_epoch: row.get(4)?,
+        })
+    })?;
+    collect_rows(rows)
+}
+
 pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
+    Ok(query_system_stats_with_pending(conn)?.0)
+}
+
+/// Derive the totals and CLI breakdown from the same pending-task snapshot.
+pub(crate) fn query_system_stats_with_pending(
+    conn: &Connection,
+) -> Result<(SystemStats, Vec<PendingExtractionStats>)> {
     let now = chrono::Utc::now().timestamp();
     let raw_ingest = query_raw_ingest_failure_stats(conn)?;
     let capture_drop = crate::db::query_capture_drop_stats(conn)?;
@@ -129,6 +165,7 @@ pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
     .flatten()
     .max();
     let replay_ranges = query_extraction_replay_range_stats(conn)?;
+    let pending_by_kind = pending_extraction_by_kind(conn, now)?;
     let failure_lifecycle = crate::db::query_failure_lifecycle_stats(conn, now)?;
     let worker_heartbeat = crate::db::worker::latest_daemon_worker_heartbeat(conn)?;
     let healthy_worker_heartbeat = crate::db::worker::healthy_daemon_worker_heartbeat(
@@ -141,7 +178,7 @@ pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
     let worker_daemon_healthy = healthy_worker_heartbeat.is_some();
     let legacy_surfaces = super::legacy_surfaces::query_legacy_surface_stats(conn)?;
     let poisoning_defense = super::poisoning_stats::query_poisoning_defense_stats(conn)?;
-    Ok(SystemStats {
+    let stats = SystemStats {
         active_memories: query_current_active_memory_count(conn)?,
         active_observations: conn.query_row(
             "SELECT COUNT(*) FROM observations WHERE status = 'active'",
@@ -171,11 +208,7 @@ pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
         latest_capture_drop_epoch: capture_drop.latest_epoch,
         latest_capture_drop_reason: capture_drop.latest_reason,
         latest_capture_drop_detail: capture_drop.latest_detail,
-        pending_extraction_tasks: conn.query_row(
-            "SELECT COUNT(*) FROM extraction_tasks WHERE status = 'pending'",
-            [],
-            |row| row.get(0),
-        )?,
+        pending_extraction_tasks: pending_by_kind.iter().map(|group| group.pending).sum(),
         processing_extraction_tasks: conn.query_row(
             "SELECT COUNT(*) FROM extraction_tasks WHERE status = 'processing'",
             [],
@@ -194,11 +227,7 @@ pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
         retryable_extraction_replay_ranges: replay_ranges.retryable,
         active_extraction_replay_ranges: replay_ranges.active,
         quarantined_extraction_replay_ranges: replay_ranges.quarantined,
-        oldest_pending_extraction_epoch: conn.query_row(
-            "SELECT MIN(created_at_epoch) FROM extraction_tasks WHERE status = 'pending'",
-            [],
-            |row| row.get(0),
-        )?,
+        oldest_pending_extraction_epoch: pending_by_kind.iter().map(|group| group.oldest_created_at_epoch).min(),
         pending_memory_candidates: conn.query_row(
             "SELECT COUNT(*) FROM memory_candidates WHERE review_status = 'pending_review'",
             [],
@@ -283,7 +312,8 @@ pub fn query_system_stats(conn: &Connection) -> Result<SystemStats> {
         failure_lifecycle,
         legacy_surfaces,
         poisoning_defense,
-    })
+    };
+    Ok((stats, pending_by_kind))
 }
 
 pub fn query_memory_facts_stats(conn: &Connection) -> Result<MemoryFactsStats> {

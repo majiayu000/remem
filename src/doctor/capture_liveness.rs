@@ -1,7 +1,7 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
 
-use super::types::{Check, Status};
+use super::types::{Check, DoctorStats, Status};
 use crate::db;
 
 mod admin_required;
@@ -13,7 +13,10 @@ use admin_required::{
 const STALE_CAPTURE_HEARTBEAT_SECS: i64 = 7 * 24 * 60 * 60;
 const SUMMARY_HEARTBEAT_GRACE_SECS: i64 = 60;
 
-pub(super) fn check_capture_liveness(conn: Option<&Connection>, setup_checks: &[Check]) -> Check {
+pub(super) fn check_capture_liveness(
+    report: Option<&DoctorStats<'_>>,
+    setup_checks: &[Check],
+) -> Check {
     let setup_findings = capture_setup_findings(setup_checks);
     let mut failures: Vec<String> = setup_findings
         .iter()
@@ -26,7 +29,7 @@ pub(super) fn check_capture_liveness(conn: Option<&Connection>, setup_checks: &[
         .map(|finding| finding.detail.clone())
         .collect();
 
-    let Some(conn) = conn else {
+    let Some(report) = report else {
         if failures.is_empty() {
             return Check::new(
                 "Capture liveness",
@@ -36,8 +39,9 @@ pub(super) fn check_capture_liveness(conn: Option<&Connection>, setup_checks: &[
         }
         return Check::new("Capture liveness", Status::Fail, failures.join("; "));
     };
+    let conn = report.conn;
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             if failures.is_empty() {
@@ -440,7 +444,7 @@ mod tests {
             [id],
         )?;
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check.detail.contains("failed-observation backlog"));
@@ -480,7 +484,7 @@ mod tests {
             params![now - 20 * 86_400, now - 86_400, id],
         )?;
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check.detail.contains("failed-observation backlog"));
@@ -523,7 +527,7 @@ mod tests {
             params![now - 20 * 86_400, now - 86_400, now + 900, id],
         )?;
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check.detail.contains("failed-observation backlog"));
@@ -626,7 +630,7 @@ mod tests {
             "the legacy global list must reproduce the hidden-candidate regression"
         );
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check
@@ -689,7 +693,7 @@ mod tests {
             [],
         )?;
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check
@@ -718,7 +722,7 @@ mod tests {
             params![host_id],
         )?;
 
-        let check = check_capture_liveness(Some(&conn), &[]);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &[]);
 
         assert!(matches!(check.status, Status::Fail));
         assert!(check.detail.contains("hosted session summary"));
@@ -763,7 +767,7 @@ mod tests {
             "2 remem executable(s) found; configured /opt/remem; candidates: /usr/local/bin/remem (0.5.1); fix: remove or upgrade stale installs",
         )];
 
-        let check = check_capture_liveness(Some(&conn), &setup);
+        let check = check_capture_liveness(Some(&DoctorStats::read(&conn)), &setup);
 
         assert!(matches!(check.status, Status::Warn));
         assert!(check.detail.contains("Install paths warning"));

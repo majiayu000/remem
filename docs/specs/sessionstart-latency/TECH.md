@@ -38,10 +38,16 @@ within its exact reference second. Run admission, suppression accounting and
 emission audit for the actual invocation. Never cache load failures.
 Do not run expensive index rebuilds at startup or weaken durability.
 
-The helper commits the gate and audit before replying. Only its connection
-defers the automatic WAL checkpoint. Read SQLite's configured frame threshold
-and run the same passive checkpoint after the reply, allowing 50 ms for an
-immediate follow-up. Later requests cannot extend that deadline. This keeps
+The helper commits the gate and audit before replying. Read SQLite's
+configured frame threshold and schedule a passive checkpoint after the
+reply, allowing 50 ms for an immediate follow-up. A new request cannot
+postpone the scheduled check. On macOS, share the short-lived hook's
+[WAL policy](../bounded-hook-work/TECH.md). Keep accepting requests between
+750 ms samples. Allow ten quiet seconds after growth, checking the pressure
+limit on every sample. The first render
+in a new macOS helper can advise the OS using an encrypted page list.
+Keep the advisory descriptor until process exit. Avoid observing a partial
+set of pages from subsequent warm reads. This keeps
 the connection's synchronous setting and avoids writing back after every
 emission. Check that a second connection sees the commit before checkpointing
 and compare latency and checkpoint counts under both bursts and spaced calls.

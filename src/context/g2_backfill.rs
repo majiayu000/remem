@@ -3,29 +3,33 @@ use rusqlite::Connection;
 
 const MAX_SCAN_PAGES: usize = 16;
 
-/// Page through a stable ranked source until `target` G2-admitted rows survive
-/// or the source is exhausted. Each query, classification batch, and the total
-/// scan are bounded. Hitting the budget is an error so context never silently
-/// degrades to a short result.
-pub(super) fn fetch_until_admitted<T>(
+/// Sort once, then admit whole pages from the same cursor. The final page
+/// also supplies candidates for downstream filtering and audit.
+pub(super) fn fetch_until_admitted<T, I>(
     conn: &Connection,
     target: usize,
-    initial_limit: i64,
-    mut fetch: impl FnMut(i64, i64) -> Result<Vec<T>>,
+    fetch: impl FnOnce(i64) -> rusqlite::Result<I>,
     memory_id: impl Fn(&T) -> i64,
     as_of_epoch: i64,
-) -> Result<Vec<T>> {
+) -> Result<Vec<T>>
+where
+    I: Iterator<Item = rusqlite::Result<T>>,
+{
     if target == 0 {
         return Ok(Vec::new());
     }
-    let page_size = initial_limit.max(target as i64).clamp(32, 256);
-    let mut offset = 0_i64;
+    let page_size = target.clamp(32, 256);
+    let scan_limit = (page_size * MAX_SCAN_PAGES) as i64;
+    let mut rows = fetch(scan_limit)?;
     let mut collected = Vec::new();
     let mut admitted_count = 0usize;
-    for page_index in 0..MAX_SCAN_PAGES {
-        let rows = fetch(offset, page_size)?;
-        let page_len = rows.len();
-        let ids = rows.iter().map(&memory_id).collect::<Vec<_>>();
+    for _ in 0..MAX_SCAN_PAGES {
+        let start = collected.len();
+        for row in rows.by_ref().take(page_size) {
+            collected.push(row?);
+        }
+        let page = &collected[start..];
+        let ids = page.iter().map(&memory_id).collect::<Vec<_>>();
         let admitted = crate::truth::admit_many_for_current_context(conn, &ids, as_of_epoch)?;
         admitted_count += ids
             .iter()
@@ -35,21 +39,13 @@ pub(super) fn fetch_until_admitted<T>(
                     .is_some_and(|row| row.current_context_eligible)
             })
             .count();
-        collected.extend(rows);
-        if admitted_count >= target || page_len < page_size as usize {
+        if admitted_count >= target || page.len() < page_size {
             return Ok(collected);
         }
-        if page_index + 1 == MAX_SCAN_PAGES {
-            anyhow::bail!(
-                "G2 ranked scan budget exhausted after {} rows without finding {target} eligible rows",
-                offset + page_size
-            );
-        }
-        offset = offset
-            .checked_add(page_size)
-            .context("G2 ranked scan offset overflow before source exhaustion")?;
     }
-    unreachable!("bounded G2 page loop always returns or errors")
+    anyhow::bail!(
+        "G2 ranked scan budget exhausted after {scan_limit} rows without finding {target} eligible rows"
+    )
 }
 
 /// Materialize one fixed ranked window and retain the shortest prefix that
@@ -261,47 +257,63 @@ mod tests {
             [],
         )
         .expect("make first page G2-ineligible");
-        let source = (1_i64..=40).collect::<Vec<_>>();
-        let mut pages = Vec::new();
+        let recent = super::super::recent_memory::query_owner_included_memory_rows(
+            &conn,
+            "demo/project",
+            None,
+            &[],
+            1,
+            1_710_000_000,
+        )
+        .expect("read the short second page in ID order for equal timestamps");
+        assert_eq!(
+            recent.iter().map(|row| row.memory.id).collect::<Vec<_>>(),
+            (1..=40).collect::<Vec<_>>()
+        );
+
         let rows = fetch_until_admitted(
             &conn,
             1,
-            1,
-            |offset, limit| {
-                pages.push((offset, limit));
-                Ok(source
-                    .iter()
-                    .skip(offset as usize)
-                    .take(limit as usize)
-                    .copied()
-                    .collect())
+            |limit| {
+                assert_eq!(limit, 512);
+                // An error on page three must not be read after page two qualifies.
+                Ok((1_i64..=64)
+                    .map(Ok)
+                    .chain([Err(rusqlite::Error::InvalidQuery)]))
             },
             |id| *id,
             1_710_000_000,
         )
         .expect("paged backfill");
 
-        assert_eq!(pages, vec![(0, 32), (32, 32)]);
-        assert_eq!(rows, source);
+        assert_eq!(rows, (1..=64).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn recent_backfill_propagates_a_read_failure_in_the_current_page() {
+        let conn = Connection::open_in_memory().unwrap();
+        let error = fetch_until_admitted(
+            &conn,
+            1,
+            |_| Ok([Ok(1_i64), Err(rusqlite::Error::InvalidQuery)].into_iter()),
+            |id| *id,
+            1_710_000_000,
+        )
+        .expect_err("an unreadable candidate must not truncate a page");
+        assert!(matches!(
+            error.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::InvalidQuery)
+        ));
     }
 
     #[test]
     fn legacy_heavy_backfill_reports_total_budget_exhaustion() {
         let conn = Connection::open_in_memory().expect("in-memory connection");
         super::super::tests::setup_context_schema(&conn);
-        let source = (1_i64..=512).collect::<Vec<_>>();
         let error = fetch_until_admitted(
             &conn,
             1,
-            1,
-            |offset, limit| {
-                Ok(source
-                    .iter()
-                    .skip(offset as usize)
-                    .take(limit as usize)
-                    .copied()
-                    .collect())
-            },
+            |_| Ok((1_i64..=512).map(Ok)),
             |id| *id,
             1_710_000_000,
         )

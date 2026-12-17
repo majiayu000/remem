@@ -12,6 +12,15 @@ pub fn claim_next_extraction_task(
     lease_owner: &str,
     lease_secs: i64,
 ) -> Result<Option<ExtractionTask>> {
+    claim_next_extraction_task_with_graph(conn, lease_owner, lease_secs, true)
+}
+
+pub(crate) fn claim_next_extraction_task_with_graph(
+    conn: &mut Connection,
+    lease_owner: &str,
+    lease_secs: i64,
+    include_graph: bool,
+) -> Result<Option<ExtractionTask>> {
     let now = chrono::Utc::now().timestamp();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     crate::db::register_ready_dispatch_groups(&tx, crate::db::WorkerQueue::Extraction, now)?;
@@ -20,10 +29,11 @@ pub fn claim_next_extraction_task(
             &format!("SELECT ready.id FROM ({}) AS ready
              JOIN worker_dispatch_state d ON d.scope = 'extraction' AND d.stage = ready.task_kind
                AND d.host = CAST(ready.host_id AS TEXT) AND d.project = CAST(ready.project_id AS TEXT)
+             WHERE ?2 OR ready.task_kind <> 'graph_candidate'
              ORDER BY COALESCE(d.last_claim_sequence, d.ready_sequence), d.last_claim_sequence IS NOT NULL,
-               ready.priority ASC, ready.created_at_epoch ASC, ready.id ASC LIMIT 1",
+               ready.priority ASC, ready.ready_since ASC, ready.id ASC LIMIT 1",
                 crate::db::READY_EXTRACTION_DISPATCH_SQL),
-            params![now],
+            params![now, include_graph],
             |row| row.get(0),
         )
         .optional()?;

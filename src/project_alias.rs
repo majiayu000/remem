@@ -369,6 +369,18 @@ pub fn project_filter_values(conn: &Connection, requested_path: &str) -> Result<
     Ok(values)
 }
 
+/// Indexed superset shared by project memory and summary reads. Each arm
+/// uses one selective index. Keep the actual ownership rules on the outer
+/// row, where a target or legacy path alone does not establish visibility.
+/// Both fragments are internal SQL. Paths are always bound parameters.
+pub(crate) fn project_candidate_ids_sql(table: &str, values: &str) -> String {
+    format!(
+        "SELECT id FROM {table} WHERE owner_scope = 'repo' AND owner_key IN ({values})
+         UNION ALL SELECT id FROM {table} WHERE target_project IN ({values})
+         UNION ALL SELECT id FROM {table} WHERE project IN ({values})"
+    )
+}
+
 /// Build a bound `IN` predicate containing the canonical project path and all
 /// active historical aliases. The registry lookup falls back to the requested
 /// value when called against a deliberately partial test schema.

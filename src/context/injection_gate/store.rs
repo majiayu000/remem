@@ -62,7 +62,8 @@ pub(super) fn upsert_emit_row(
     output_chars: usize,
     now: i64,
 ) -> Result<()> {
-    if data_version.is_some() && data_version::context_injections_has_data_version(conn)? {
+    // A new decision with no reliable version must invalidate the prior one.
+    if data_version::context_injections_has_data_version(conn)? {
         conn.execute(
             "INSERT INTO context_injections
              (host, project, injection_key, session_id, transcript_path, hook_source, context_hash,
@@ -137,7 +138,7 @@ pub(super) fn record_suppression(
     data_version: Option<&str>,
     now: i64,
 ) -> Result<()> {
-    if data_version.is_some() && data_version::context_injections_has_data_version(conn)? {
+    if data_version::context_injections_has_data_version(conn)? {
         conn.execute(
             "UPDATE context_injections
              SET output_mode = 'suppressed',

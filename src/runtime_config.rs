@@ -5,6 +5,7 @@ use toml_edit::{value, DocumentMut, Item, Table};
 
 mod config_value;
 mod context;
+pub(crate) mod hook;
 #[cfg(test)]
 mod migration_tests;
 mod model;
@@ -15,6 +16,7 @@ pub(crate) mod session_labels;
 mod user_auto_promote;
 use config_value::{cli_string_value, cli_value};
 pub(crate) use context::context_budget_limits;
+pub(crate) use hook::{hook_embedding_timeout_secs, hook_runtime_mode};
 pub use model::{
     model_status, model_statuses, rollback_model_config, set_model, ModelChange, ModelPreset,
     ModelStatus, MODEL_PRESETS,

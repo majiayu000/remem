@@ -19,6 +19,33 @@ fn setup_gate_conn_with_data_version() -> Result<rusqlite::Connection> {
     Ok(conn)
 }
 
+#[test]
+fn an_unversioned_decision_clears_the_previous_gate_hint() -> Result<()> {
+    let conn = setup_gate_conn_with_data_version()?;
+    let invocation = gate_invocation(Some("concurrent-write"));
+    let key = injection_key(&invocation);
+    for suppress in [true, false] {
+        upsert_emit_row(
+            &conn,
+            &invocation,
+            &key,
+            "a",
+            Some("v3:prior"),
+            "full",
+            1,
+            100,
+        )?;
+        if suppress {
+            record_suppression(&conn, &invocation, &key, None, 101)?;
+        } else {
+            upsert_emit_row(&conn, &invocation, &key, "b", None, "full", 1, 101)?;
+        }
+        let row = load_gate_row(&conn, invocation.host.as_env_value(), &key)?.unwrap();
+        assert_eq!(row.data_version, None);
+    }
+    Ok(())
+}
+
 fn gate_invocation(session_id: Option<&str>) -> ContextInvocation {
     ContextInvocation {
         cwd: "/tmp/remem".to_string(),

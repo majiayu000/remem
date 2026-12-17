@@ -4,41 +4,35 @@ use crate::context::injection_gate::injection_key_for_audit;
 use crate::context::invocation::ContextInvocation;
 use anyhow::Result;
 
-pub(super) fn prompt_injection_key(
-    invocation: &ContextInvocation,
-    prompt_event_id: Option<&str>,
-) -> Option<String> {
-    prompt_event_id.map(|event_id| {
-        format!(
-            "{}:prompt-event:{event_id}",
-            injection_key_for_audit(invocation)
-        )
-    })
+const PROMPT_PREFIX: &str = "prompt-event:";
+
+pub(super) fn prompt_injection_key(invocation: &ContextInvocation, event_id: &str) -> String {
+    format!(
+        "{}:{PROMPT_PREFIX}{event_id}",
+        injection_key_for_audit(invocation)
+    )
 }
 
 pub(super) fn previously_injected_memory_ids(
     conn: &rusqlite::Connection,
     invocation: &ContextInvocation,
-    current_prompt_key: Option<&str>,
+    current_event: Option<&str>,
 ) -> Result<HashSet<i64>> {
     let Some(session_id) = invocation.session_id.as_deref() else {
         return Ok(HashSet::new());
     };
     let projects = crate::project_alias::project_filter_values(conn, &invocation.project)?;
     let mut keys = Vec::with_capacity(projects.len());
+    // A project or an event ID may itself contain the delimiter. Qualify the
+    // original ID for each alias rather than splitting a stored key.
     let mut prompt_key_prefixes = Vec::with_capacity(projects.len());
     for project in &projects {
         let mut scoped_invocation = invocation.clone();
         scoped_invocation.project = project.clone();
         let key = injection_key_for_audit(&scoped_invocation);
-        prompt_key_prefixes.push(format!("{key}:prompt-event:"));
+        prompt_key_prefixes.push(format!("{key}:{PROMPT_PREFIX}"));
         keys.push(key);
     }
-    let current_event = current_prompt_key.and_then(|key| {
-        prompt_key_prefixes
-            .iter()
-            .find_map(|prefix| key.strip_prefix(prefix.as_str()))
-    });
     let current_prompt_keys = current_event
         .map(|event_id| {
             prompt_key_prefixes

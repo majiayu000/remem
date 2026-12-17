@@ -1,4 +1,4 @@
-use std::io::{ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -7,6 +7,14 @@ use anyhow::{Context, Result};
 use fs2::FileExt;
 
 static CLAIM_COUNTER: AtomicU64 = AtomicU64::new(0);
+const BATCH_SIZE: usize = 8;
+const MAX_ATTEMPTS: u8 = 5;
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SpillRetry {
+    attempts: u8,
+    next_attempt_epoch: i64,
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct SpillQueue {
@@ -42,7 +50,11 @@ impl SpillQueue {
         if contents.is_empty() {
             return Ok(());
         }
-        self.with_lock(|| self.append_bytes_unlocked(contents))
+        self.with_lock(|| {
+            self.open_for_append()?
+                .write_all(contents)
+                .with_context(|| format!("append spill queue {}", self.active_path.display()))
+        })
     }
 
     pub(crate) fn claim(&self, orphan_age: Duration) -> Result<Option<SpillClaim>> {
@@ -80,41 +92,49 @@ impl SpillQueue {
             .active_path
             .parent()
             .context("spill queue path requires a parent directory")?;
-        self.with_lock(|| {
-            let entries = match std::fs::read_dir(dir) {
-                Ok(entries) => entries,
-                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
-                Err(error) => return Err(error).with_context(|| format!("read {}", dir.display())),
-            };
-            let mut restored = 0;
-            for entry in entries {
-                let claimed_path = entry?.path();
-                if !self.is_claim_path(&claimed_path)
-                    || !is_stale_claim(&claimed_path, &self.stem, min_age)
-                {
-                    continue;
+        // A large data directory must not hold up a live append.
+        let entries = match std::fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(0),
+            Err(error) => return Err(error).with_context(|| format!("read {}", dir.display())),
+        };
+        let mut restored = 0;
+        for entry in entries {
+            let claimed_path = entry?.path();
+            if !self.is_claim_path(&claimed_path)
+                || !is_stale_claim(&claimed_path, &self.stem, min_age)
+            {
+                continue;
+            }
+            self.with_lock(|| {
+                if !claimed_path.try_exists()? {
+                    return Ok(());
                 }
-                let contents = std::fs::read(&claimed_path)
-                    .with_context(|| format!("read {}", claimed_path.display()))?;
-                self.append_bytes_unlocked(&contents)?;
-                remove_file_if_exists(&claimed_path)?;
+                self.merge_file_unlocked(&claimed_path)?;
                 remove_file_if_exists(&claimed_path.with_extension("failed.jsonl"))?;
                 restored += 1;
-            }
-            Ok(restored)
-        })
+                Ok(())
+            })?;
+        }
+        Ok(restored)
     }
 
-    fn append_bytes_unlocked(&self, contents: &[u8]) -> Result<()> {
-        if let Some(parent) = self.active_path.parent() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("create spill queue dir {}", parent.display()))?;
-        }
+    // Called under the queue lock. A torn final line belongs to the previous
+    // writer. Isolate it so the next valid event stays independently readable.
+    fn open_for_append(&self) -> Result<std::fs::File> {
         let mut file = append_open_options()
+            .read(true)
             .open(&self.active_path)
             .with_context(|| format!("open spill queue {}", self.active_path.display()))?;
-        file.write_all(contents)
-            .with_context(|| format!("append spill queue {}", self.active_path.display()))
+        if file.metadata()?.len() > 0 {
+            file.seek(SeekFrom::End(-1))?;
+            let mut last = [0];
+            file.read_exact(&mut last)?;
+            if last[0] != b'\n' {
+                file.write_all(b"\n")?;
+            }
+        }
+        Ok(file)
     }
 
     pub(crate) fn dead_letter_path(&self) -> PathBuf {
@@ -123,12 +143,19 @@ impl SpillQueue {
     }
 
     fn append_file_then_remove(&self, records_path: &Path) -> Result<()> {
-        self.with_lock(|| {
-            let contents = std::fs::read(records_path)
-                .with_context(|| format!("read {}", records_path.display()))?;
-            self.append_bytes_unlocked(&contents)?;
-            remove_file_if_exists(records_path)
-        })
+        self.with_lock(|| self.merge_file_unlocked(records_path))
+    }
+
+    fn merge_file_unlocked(&self, records_path: &Path) -> Result<()> {
+        if !self.active_path.try_exists()? {
+            return std::fs::rename(records_path, &self.active_path)
+                .with_context(|| format!("restore {}", records_path.display()));
+        }
+        let mut records = std::fs::File::open(records_path)
+            .with_context(|| format!("read {}", records_path.display()))?;
+        std::io::copy(&mut records, &mut self.open_for_append()?)
+            .with_context(|| format!("merge spill queue {}", self.active_path.display()))?;
+        remove_file_if_exists(records_path)
     }
 
     fn with_lock<T>(&self, operation: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -193,8 +220,111 @@ impl SpillClaim {
         &self.claimed_path
     }
 
-    pub(crate) fn failed_path(&self) -> &Path {
-        &self.failed_path
+    // The claimant is the sole writer here. Only active and dead queues
+    // need shared locks. Keep the original claim intact until finish().
+    fn retry_file(&self) -> Result<std::fs::File> {
+        append_open_options()
+            .open(&self.failed_path)
+            .with_context(|| format!("open spill retries {}", self.failed_path.display()))
+    }
+
+    pub(crate) fn read_batch(&self) -> Result<String> {
+        let mut reader = BufReader::new(std::fs::File::open(self.path())?);
+        let mut batch = String::new();
+        let mut bytes = Vec::new();
+        for _ in 0..BATCH_SIZE {
+            bytes.clear();
+            if reader.read_until(b'\n', &mut bytes)? == 0 {
+                break;
+            }
+            match std::str::from_utf8(&bytes) {
+                Ok(line) => batch.push_str(line),
+                Err(error) => {
+                    self.quarantine(bytes.strip_suffix(b"\n").unwrap_or(&bytes), &error)?
+                }
+            }
+        }
+        // Advance past deferred and failed entries even if the first batch
+        // consists entirely of retries. Never decode the unattempted tail.
+        if !reader.fill_buf()?.is_empty() {
+            let mut tail = self.retry_file()?;
+            let mut ended_with_newline = false;
+            loop {
+                let chunk = reader.fill_buf()?;
+                if chunk.is_empty() {
+                    break;
+                }
+                tail.write_all(chunk)?;
+                ended_with_newline = chunk.ends_with(b"\n");
+                let consumed = chunk.len();
+                reader.consume(consumed);
+            }
+            if !ended_with_newline {
+                tail.write_all(b"\n")?;
+            }
+        }
+        Ok(batch)
+    }
+
+    pub(crate) fn replay_batch<T: serde::Serialize>(
+        &self,
+        batch: &str,
+        now: i64,
+        decode: impl Fn(&str) -> Result<T>,
+        retry: impl Fn(&mut T) -> &mut SpillRetry,
+        mut replay: impl FnMut(&T) -> Result<bool>,
+    ) -> Result<usize> {
+        let mut replayed = 0;
+        for line in batch.lines().filter(|line| !line.trim().is_empty()) {
+            let mut record = match decode(line) {
+                Ok(record) => record,
+                Err(error) => {
+                    self.quarantine(line.as_bytes(), &error)?;
+                    continue;
+                }
+            };
+            if retry(&mut record).next_attempt_epoch > now {
+                writeln!(self.retry_file()?, "{line}")?;
+                continue;
+            }
+            match replay(&record) {
+                Ok(inserted) => replayed += usize::from(inserted),
+                Err(error) => {
+                    let state = retry(&mut record);
+                    state.attempts = state.attempts.saturating_add(1);
+                    let attempts = state.attempts;
+                    if attempts >= MAX_ATTEMPTS {
+                        let encoded = crate::db::spill_crypto::encode_json_line(&record)?;
+                        self.quarantine(encoded.as_bytes(), &error)?;
+                        continue;
+                    }
+                    state.next_attempt_epoch = now + (60_i64 << (attempts - 1));
+                    let encoded = crate::db::spill_crypto::encode_json_line(&record)?;
+                    writeln!(self.retry_file()?, "{encoded}")?;
+                    crate::log::warn(
+                        "spill",
+                        &format!(
+                            "{} replay attempt {attempts}/{MAX_ATTEMPTS} failed: {error}",
+                            self.queue.stem
+                        ),
+                    );
+                }
+            }
+        }
+        self.finish()?;
+        Ok(replayed)
+    }
+
+    fn quarantine(&self, line: &[u8], error: &dyn std::fmt::Display) -> Result<()> {
+        self.dead_letter_line(line)?;
+        crate::log::error(
+            "spill",
+            &format!(
+                "spill dead-lettered at {}: {error}",
+                self.dead_letter_path().display()
+            ),
+        );
+        Ok(())
     }
 
     pub(crate) fn dead_letter_path(&self) -> PathBuf {
@@ -206,7 +336,7 @@ impl SpillClaim {
     }
 
     pub(crate) fn finish(&self) -> Result<()> {
-        if self.failed_path.exists() {
+        if self.failed_path.try_exists()? {
             self.queue.append_file_then_remove(&self.failed_path)?;
         }
         remove_file_if_exists(&self.claimed_path)?;
@@ -215,10 +345,10 @@ impl SpillClaim {
     }
 
     pub(crate) fn restore(&self) -> Result<()> {
-        if self.claimed_path.exists() {
+        if self.claimed_path.try_exists()? {
             self.queue.append_file_then_remove(&self.claimed_path)?;
             remove_file_if_exists(&self.failed_path)?;
-        } else if self.failed_path.exists() {
+        } else if self.failed_path.try_exists()? {
             self.queue.append_file_then_remove(&self.failed_path)?;
         }
         self.mark_settled();
@@ -236,7 +366,7 @@ impl Drop for SpillClaim {
             return;
         }
         if let Err(error) = self.restore() {
-            crate::log::warn(
+            crate::log::error(
                 "spill",
                 &format!("spill claim drop restore failed: {error}"),
             );

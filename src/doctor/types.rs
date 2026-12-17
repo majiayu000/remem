@@ -2,6 +2,22 @@ use serde::Serialize;
 
 use crate::db::ObservabilityReport;
 
+/// One report's system counters and their source for probe-specific reads.
+/// Keep the error too, so each probe can explain what it could not inspect.
+pub(super) struct DoctorStats<'a> {
+    pub conn: &'a rusqlite::Connection,
+    pub system: anyhow::Result<crate::db::SystemStats>,
+}
+
+impl<'a> DoctorStats<'a> {
+    pub fn read(conn: &'a rusqlite::Connection) -> Self {
+        Self {
+            conn,
+            system: crate::db::query_system_stats(conn),
+        }
+    }
+}
+
 /// One probe in `remem doctor`. `name` is `&'static str` because every probe
 /// is statically defined in this crate.
 pub(crate) struct Check {
