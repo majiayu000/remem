@@ -4,7 +4,6 @@
 
 ### Fixed
 
-- Treat Stop messages as local only when preceding session events establish local provenance. An empty history or a prior external read keeps the message under review.
 - Classify Bash by its command when available so URLs printed by local tools do not block a candidate. GitHub CLI reads count as external.
 - Report a stalled promotion funnel and the most frequent reason in `remem doctor` when fewer than 1% of at least 100 candidates reach memory.
 

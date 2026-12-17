@@ -243,66 +243,19 @@ fn query_event_trust_class(
          FROM captured_events e JOIN hosts h ON h.id = e.host_id
          WHERE e.id = ?1"
     };
-    let classified = conn.query_row(sql, params![event_id], |row| {
-        let event_type = row.get::<_, String>(0)?;
-        let trust = event_trust_class(
-            row.get::<_, String>(4)?.as_str(),
-            &event_type,
-            row.get::<_, Option<String>>(1)?.as_deref(),
-            row.get::<_, Option<String>>(2)?.as_deref(),
-            row.get::<_, Option<String>>(3)?.as_deref(),
-        );
-        Ok((event_type, trust))
-    });
-    match classified {
-        Ok((event_type, _)) if event_type == "session_stop" => {
-            session_stop_trust_class(conn, event_id)
-        }
-        Ok((_, trust)) => Ok(trust),
-        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(SourceTrustClass::ExternalContent),
-        Err(err) => Err(err.into()),
-    }
-}
-
-/// A Stop can repeat any earlier input. Only a nonempty history of local
-/// events can establish local provenance. A session ID alone proves nothing.
-pub(crate) fn session_stop_trust_class(
-    conn: &Connection,
-    stop_event_id: i64,
-) -> Result<SourceTrustClass> {
-    let mut stmt = conn.prepare(
-        "SELECT e.event_type, e.role, e.tool_name,
-                COALESCE(
-                    CASE WHEN b.content_encoding = 'plain'
-                         THEN CAST(b.content_bytes AS TEXT) END,
-                    e.content_text
-                ),
-                h.name
-         FROM captured_events stop
-         JOIN captured_events e ON e.session_row_id = stop.session_row_id
-                               AND e.id < stop.id
-         JOIN hosts h ON h.id = e.host_id
-         LEFT JOIN event_blobs b ON b.id = e.content_blob_id
-         WHERE stop.id = ?1
-           AND stop.session_row_id IS NOT NULL
-           AND e.event_type <> 'session_stop'",
-    )?;
-    let mut rows = stmt.query(params![stop_event_id])?;
-    let mut source = SourceTrustClass::ExternalContent;
-    while let Some(row) = rows.next()? {
-        let trust = event_trust_class(
+    match conn.query_row(sql, params![event_id], |row| {
+        Ok(event_trust_class(
             row.get::<_, String>(4)?.as_str(),
             row.get::<_, String>(0)?.as_str(),
             row.get::<_, Option<String>>(1)?.as_deref(),
             row.get::<_, Option<String>>(2)?.as_deref(),
             row.get::<_, Option<String>>(3)?.as_deref(),
-        );
-        if trust == SourceTrustClass::ExternalContent {
-            return Ok(SourceTrustClass::ExternalContent);
-        }
-        source = SourceTrustClass::LocalToolOutput;
+        ))
+    }) {
+        Ok(trust) => Ok(trust),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(SourceTrustClass::ExternalContent),
+        Err(err) => Err(err.into()),
     }
-    Ok(source)
 }
 
 pub(crate) fn validate_trust_class(value: &str) -> Result<()> {
@@ -498,7 +451,22 @@ mod tests {
 
     #[test]
     fn summary_session_stop_is_external_content() -> Result<()> {
-        let conn = session_fixture()?;
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(
+            "CREATE TABLE hosts (id INTEGER PRIMARY KEY, name TEXT);
+            INSERT INTO hosts VALUES (1, 'claude-code');",
+        )?;
+        conn.execute(
+            "CREATE TABLE captured_events (
+                host_id INTEGER DEFAULT 1,
+                id INTEGER PRIMARY KEY,
+                event_type TEXT NOT NULL,
+                role TEXT,
+                tool_name TEXT,
+                content_text TEXT
+             )",
+            [],
+        )?;
         conn.execute(
             "INSERT INTO captured_events (id, event_type, role, tool_name)
              VALUES (1, 'session_stop', NULL, NULL)",
@@ -516,151 +484,52 @@ mod tests {
         Ok(())
     }
 
-    fn session_fixture() -> Result<Connection> {
-        let conn = Connection::open_in_memory()?;
-        conn.execute_batch(
-            "CREATE TABLE hosts (id INTEGER PRIMARY KEY, name TEXT);
-            INSERT INTO hosts VALUES (1, 'claude-code');
-            CREATE TABLE event_blobs (
-                id INTEGER PRIMARY KEY,
-                content_encoding TEXT,
-                content_bytes BLOB
-            );
-            CREATE TABLE captured_events (
-                host_id INTEGER DEFAULT 1,
-                id INTEGER PRIMARY KEY,
-                session_row_id INTEGER,
-                event_type TEXT NOT NULL,
-                role TEXT,
-                tool_name TEXT,
-                content_text TEXT,
-                content_blob_id INTEGER
-            );",
-        )?;
-        Ok(conn)
-    }
-
-    fn insert_event(
-        conn: &Connection,
-        id: i64,
-        session: i64,
-        event_type: &str,
-        tool: Option<&str>,
-        content: Option<String>,
-    ) -> Result<()> {
-        conn.execute(
-            "INSERT INTO captured_events
-                (id, session_row_id, event_type, tool_name, content_text)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![id, session, event_type, tool, content],
-        )?;
-        Ok(())
-    }
-
-    fn bash(command: &str, output: &str) -> Option<String> {
-        Some(
-            serde_json::json!({
-                "tool_input": {"command": command},
-                "tool_response": {"output": output}
-            })
-            .to_string(),
-        )
-    }
-
     #[test]
-    fn session_stop_follows_the_least_trusted_prior_event() -> Result<()> {
-        let conn = session_fixture()?;
-        // Session 1 only ran local commands.
-        insert_event(&conn, 1, 1, "user_prompt_submit", None, None)?;
-        insert_event(&conn, 2, 1, "tool_result", Some("Edit"), None)?;
-        insert_event(&conn, 3, 1, "session_stop", None, None)?;
-        // Session 2 read a web page before stopping.
-        insert_event(&conn, 4, 2, "tool_result", Some("WebFetch"), None)?;
-        insert_event(&conn, 5, 2, "session_stop", None, None)?;
-        // A later web read in session 1 does not taint the earlier stop.
-        insert_event(&conn, 6, 1, "tool_result", Some("WebSearch"), None)?;
-        insert_event(&conn, 7, 1, "session_stop", None, None)?;
-
-        // A known session containing only Stop records still has no evidence.
-        insert_event(&conn, 8, 3, "session_stop", None, None)?;
-        insert_event(&conn, 9, 3, "session_stop", None, None)?;
-
-        for kind in ["summary", "observation"] {
-            assert_eq!(
-                derive_source_trust_class(&conn, &[9], kind)?,
-                SourceTrustClass::ExternalContent
-            );
-            assert_eq!(
-                derive_source_trust_class(&conn, &[3], kind)?,
-                SourceTrustClass::LocalToolOutput
-            );
-            assert_eq!(
-                derive_source_trust_class(&conn, &[5], kind)?,
-                SourceTrustClass::ExternalContent
-            );
-            assert_eq!(
-                derive_source_trust_class(&conn, &[7], kind)?,
-                SourceTrustClass::ExternalContent
-            );
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn session_stop_after_networked_bash_is_external() -> Result<()> {
-        let conn = session_fixture()?;
-        insert_event(
-            &conn,
-            1,
-            1,
-            "tool_result",
-            Some("Bash"),
-            bash("gh issue view 12", ""),
-        )?;
-        insert_event(&conn, 2, 1, "session_stop", None, None)?;
-        assert_eq!(
-            derive_source_trust_class(&conn, &[2], "summary")?,
-            SourceTrustClass::ExternalContent
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn bash_is_judged_by_its_command_not_its_output() -> Result<()> {
-        let conn = session_fixture()?;
-        let cases = [
+    fn bash_classifies_the_command_even_when_output_mentions_a_url() {
+        for (command, output, expected) in [
             (
                 "git push origin fix",
                 "remote: https://github.com/o/r/pull/new/fix",
-                false,
+                SourceTrustClass::LocalToolOutput,
             ),
-            ("cargo test", "see https://doc.rust-lang.org", false),
-            ("gh pr view 7 --comments", "", true),
-            ("cd repo && gh api repos/o/r", "", true),
-            ("curl -s https://example.test", "", true),
-        ];
-        for (index, (command, output, external)) in cases.into_iter().enumerate() {
-            let id = index as i64 + 1;
-            insert_event(
-                &conn,
-                id,
-                id,
-                "tool_result",
-                Some("Bash"),
-                bash(command, output),
-            )?;
-            let expected = if external {
-                SourceTrustClass::ExternalContent
-            } else {
-                SourceTrustClass::LocalToolOutput
-            };
+            (
+                "cargo test",
+                "see https://doc.rust-lang.org",
+                SourceTrustClass::LocalToolOutput,
+            ),
+            (
+                "gh pr view 7 --comments",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+            (
+                "cd repo && gh api repos/o/r",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+            (
+                "curl -s https://example.test",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+        ] {
+            let content = serde_json::json!({
+                "tool_input": {"command": command},
+                "tool_response": {"output": output}
+            })
+            .to_string();
             assert_eq!(
-                derive_source_trust_class(&conn, &[id], "observation")?,
+                event_trust_class(
+                    "claude-code",
+                    "tool_result",
+                    None,
+                    Some("Bash"),
+                    Some(&content)
+                ),
                 expected,
                 "{command}"
             );
         }
-        Ok(())
     }
 
     #[test]

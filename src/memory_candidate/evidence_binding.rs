@@ -4,7 +4,7 @@ use anyhow::Result;
 use rusqlite::Connection;
 
 use crate::memory::poisoning::{
-    event_trust_class, scan_source_instruction_pattern, session_stop_trust_class, SourceTrustClass,
+    event_trust_class, scan_source_instruction_pattern, SourceTrustClass,
 };
 
 use super::support::supporting_source_groups;
@@ -144,31 +144,23 @@ fn load_captured_source_events(
     )?;
     let unique_ids = evidence_event_ids.iter().copied().collect::<BTreeSet<_>>();
     let rows = stmt.query_map([serde_json::to_string(&unique_ids)?], |row| {
-        let event_type = row.get::<_, String>(1)?;
-        let event = CapturedSourceEvent {
+        Ok(CapturedSourceEvent {
             id: row.get(0)?,
             text: row.get::<_, String>(5)?.trim().to_string(),
             trust: event_trust_class(
                 &row.get::<_, String>(6)?,
-                &event_type,
+                &row.get::<_, String>(1)?,
                 row.get::<_, Option<String>>(2)?.as_deref(),
                 row.get::<_, Option<String>>(3)?.as_deref(),
                 row.get::<_, Option<String>>(4)?.as_deref(),
             ),
-        };
-        Ok((event_type == "session_stop", event))
+        })
     })?;
-    let mut events = BTreeMap::new();
-    for (is_stop, mut event) in crate::db::query::collect_rows(rows)? {
-        if event.text.is_empty() {
-            continue;
-        }
-        if is_stop {
-            event.trust = session_stop_trust_class(conn, event.id)?;
-        }
-        events.insert(event.id, event);
-    }
-    Ok(events)
+    Ok(crate::db::query::collect_rows(rows)?
+        .into_iter()
+        .filter(|event| !event.text.is_empty())
+        .map(|event| (event.id, event))
+        .collect())
 }
 
 #[cfg(test)]

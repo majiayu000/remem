@@ -67,14 +67,13 @@ from an ordinary Stop event or worker-time `HEAD`.
 Codex Stop also materializes timestamped genuine transcript conversation turns
 as deterministic captured `message` events before the `session_stop` row in
 the same capture batch. User turns retain `user_prompt` trust, while assistant
-turns remain `external_content` because flattened assistant text cannot prove
-local provenance; meta/XML control turns are excluded from trusted identities.
-A Stop row on any host takes the lowest trust of the earlier events in its
-session: it is `external_content` when the session read web, MCP, `gh`,
-networked shell or flattened assistant content (so a Codex Stop row stays
-external). A Stop needs at least one earlier non-Stop event and no external
-inputs to qualify as `local_tool_output`. Without that evidence it remains
-external. Bash classification uses the command when available.
+turns and the Stop row remain `external_content` because flattened assistant
+text cannot prove local provenance; meta/XML control turns are excluded from
+trusted identities. Claude's tool hook does not capture every web or MCP
+read. An earlier local event therefore cannot establish the origin of a Stop
+reply. When the same claim has direct local evidence, the existing per-claim
+resolver can bind it to that event. Bash classification checks the command
+when available, so URLs in local command output do not lower its trust.
 Git branch state is resolved once before the batch, and
 transcript-derived message events share the rollup prompt's 128-message/64 KiB
 aggregate budget.
