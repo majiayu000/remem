@@ -45,6 +45,8 @@ pub use entry::{
     generate_context, generate_context_from_cli, generate_cursor_context_from_bytes,
     generate_cursor_context_from_stdin,
 };
+#[cfg(test)]
+pub(in crate::context) use entry::{generate_context_for_test, generate_context_output_for_test};
 use finalize::{finalize_context_output, RenderedIdentityBounds};
 use helpers::{
     build_context_header_with_style, context_debug_enabled, context_source_note,
@@ -312,22 +314,6 @@ pub(super) fn generate_with_connection(
     let stdout = context_stdout_for_invocation(&decision.output, invocation)?;
     log_context_timer(timer, &request, &decision, &stats, precheck);
     Ok(stdout)
-}
-
-#[cfg(test)]
-pub(in crate::context) fn generate_context_for_test(
-    invocation: ContextInvocation,
-    use_gate: bool,
-) -> Result<()> {
-    entry::generate_context_for_invocation(invocation, use_gate)
-}
-
-#[cfg(test)]
-pub(in crate::context) fn generate_context_output_for_test(
-    invocation: ContextInvocation,
-    use_gate: bool,
-) -> Result<String> {
-    generate_context_output_for_invocation(invocation, use_gate)
 }
 
 pub(in crate::context) fn append_context_gate_debug_trace(

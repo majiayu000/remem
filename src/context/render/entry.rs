@@ -112,3 +112,19 @@ pub(super) fn generate_context_for_invocation(
     print!("{stdout}");
     Ok(())
 }
+
+#[cfg(test)]
+pub(in crate::context) fn generate_context_for_test(
+    invocation: ContextInvocation,
+    use_gate: bool,
+) -> Result<()> {
+    generate_context_for_invocation(invocation, use_gate)
+}
+
+#[cfg(test)]
+pub(in crate::context) fn generate_context_output_for_test(
+    invocation: ContextInvocation,
+    use_gate: bool,
+) -> Result<String> {
+    generate_context_output_for_invocation(invocation, use_gate)
+}
