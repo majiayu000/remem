@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.21] - Unreleased
+
+### Dependencies
+
+- Update the locked cookie, form_urlencoded, serde_json and url dependencies.
+
 ## [0.7.20] - Unreleased
 
 ### Performance
