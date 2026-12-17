@@ -165,8 +165,11 @@ enum HookCommand {
 }
 
 pub async fn run() -> Result<()> {
-    crate::hook_runtime::enter_hook_runtime_mode();
-    match HookCli::parse().command {
+    let command = HookCli::parse().command;
+    if !matches!(command, HookCommand::CheckpointWal) {
+        crate::runtime_config::hook::enter_hook_runtime_mode();
+    }
+    match command {
         HookCommand::CheckpointWal => crate::db::hook_wal::checkpoint(),
         HookCommand::Context {
             cwd,

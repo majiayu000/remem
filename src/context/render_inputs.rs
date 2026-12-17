@@ -109,7 +109,7 @@ pub(super) fn load_gated_render_inputs(
         );
     };
     #[cfg(target_os = "macos")]
-    let before = if crate::hook_runtime::hook_runtime_mode() && request.session_id.is_some() {
+    let before = if crate::runtime_config::hook_runtime_mode() && request.session_id.is_some() {
         change_marker(conn).ok()
     } else {
         None

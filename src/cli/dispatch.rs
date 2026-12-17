@@ -32,7 +32,7 @@ pub(super) async fn run_cli(cli: Cli) -> Result<()> {
             | Commands::Observe { .. }
             | Commands::Summarize { .. }
     ) {
-        crate::hook_runtime::enter_hook_runtime_mode();
+        crate::runtime_config::hook::enter_hook_runtime_mode();
     }
     match cli.command {
         Commands::CheckpointWal => db::hook_wal::checkpoint()?,

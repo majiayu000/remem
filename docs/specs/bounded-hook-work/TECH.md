@@ -2,6 +2,10 @@
 
 ## SessionStart storage
 
+The hook entrypoint sets one process-wide flag in runtime configuration.
+Context rendering, storage and embedding deadlines read this policy without
+depending on the hook adapter. An ordinary CLI, worker or checkpoint child starts with it unset.
+
 Use SQLite's connection-scoped NO_CKPT_ON_CLOSE on gated SessionStart and
 live hook connections. Keep encrypted WAL commits, synchronous mode and
 automatic checkpointing. Ordinary connections retain normal close behavior.

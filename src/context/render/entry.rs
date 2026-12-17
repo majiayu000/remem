@@ -15,7 +15,7 @@ pub(super) fn start_branch_probe(
 ) -> impl FnOnce() -> Option<String> + '_ {
     let probe = if use_gate
         && invocation.session_id.is_some()
-        && crate::hook_runtime::hook_runtime_mode()
+        && crate::runtime_config::hook_runtime_mode()
     {
         let cwd = invocation.cwd.clone();
         std::thread::Builder::new()

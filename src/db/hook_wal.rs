@@ -20,7 +20,7 @@ const MIN_LAUNCH_INTERVAL: Duration = Duration::from_secs(1);
 static CHECKPOINT_REQUESTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn prepare(conn: &Connection) {
-    if let Err(error) = prepare_inner(conn, crate::hook_runtime::hook_runtime_mode()) {
+    if let Err(error) = prepare_inner(conn, crate::runtime_config::hook_runtime_mode()) {
         crate::log::warn("db", &format!("hook WAL maintenance unavailable: {error}"));
     }
 }
