@@ -1,0 +1,34 @@
+version: 2
+updates:
+  # Security updates only for Rust crates. CI requires a Cargo.toml version bump
+  # for every Cargo.lock change (scripts/ci/check_version_bump.py), so routine
+  # version-update PRs would always fail that check. Security PRs still open
+  # (they ignore this limit) and need a version bump before merge.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+
+  - package-ecosystem: npm
+    directory: /plugins/dsh-remem
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      dsh-remem-minor-and-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: pip
+    directory: /scripts/ci
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]

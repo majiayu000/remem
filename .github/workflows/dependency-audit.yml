@@ -1,0 +1,56 @@
+name: Dependency audit
+
+# Checks locked dependencies against published security advisories:
+# Cargo.lock against the RustSec database (cargo audit, which reads .cargo/audit.toml)
+# and the dsh-remem plugin lockfile against the npm advisory database.
+# Runs when a lockfile changes, on main, and weekly, because new advisories land
+# without any change in this repository.
+
+on:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/audit.toml
+      - plugins/dsh-remem/package.json
+      - plugins/dsh-remem/package-lock.json
+      - .github/workflows/dependency-audit.yml
+  push:
+    branches: [main]
+    paths:
+      - Cargo.toml
+      - Cargo.lock
+      - .cargo/audit.toml
+      - plugins/dsh-remem/package.json
+      - plugins/dsh-remem/package-lock.json
+      - .github/workflows/dependency-audit.yml
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  cargo_audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Audit Cargo.lock against RustSec advisories
+        run: cargo audit
+
+  npm_audit:
+    name: npm audit (dsh-remem)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: actions/setup-node@v6.0.0
+        with:
+          node-version: 22
+      - name: Audit dsh-remem lockfile (build tooling only, fail on high or critical)
+        working-directory: plugins/dsh-remem
+        run: npm audit --package-lock-only --audit-level=high
