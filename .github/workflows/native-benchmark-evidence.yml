@@ -46,10 +46,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: native-evidence-${{ matrix.target }}
@@ -255,7 +255,7 @@ jobs:
           cp "$VERDICT" "$BUNDLE_ROOT/row-verifier-${TARGET}.json"
           tar -czf "$BUNDLE" -C "$BUNDLE_ROOT" .
       - name: Upload generated target evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-adversarial-policy-v2-${{ matrix.target }}
           path: ${{ env.BUNDLE }}
@@ -268,15 +268,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: dtolnay/rust-toolchain@1.120.0
       - uses: Swatinem/rust-cache@v2
         with:
           key: native-evidence-aggregate
       - name: Download all native evidence bundles
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: native-adversarial-policy-v2-*
           path: ${{ runner.temp }}/remem-native-bundles
@@ -428,7 +428,7 @@ jobs:
           assert all(report["status"] == "PASS" for report in generated.values())
           PY
       - name: Upload aggregate authority verdict
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: native-adversarial-policy-v2-authority-verdict
           path: ${{ env.VERDICT }}
