@@ -4,8 +4,8 @@
   "evidence_fingerprint": {
     "algorithm": "sha256-length-prefixed-v1",
     "dataset_sha256": "0af0538c28347f52a8a2bee2a57d85ce07442eb03b2f8eec48c47c0f50b232f8",
-    "implementation_sha256": "bac8411db381df49adf336fed1e1b4bf3c8f25f6899fc445bc8740617c7af56d",
-    "combined_sha256": "1623c0df1793ba55a4f5e367b7b73b710c1d99c3a5d6bce641d3434cbd5c9853",
+    "implementation_sha256": "c45f5ce6876229f9e51298de07dadc7981d244fce7819e17019d3493449496f0",
+    "combined_sha256": "ee6f00347b84965a528a98b5a27fa69f74da4d6e86bf799c9b0e95d28c48e986",
     "inputs": [
       {
         "path": "crate::migrate::MIGRATIONS",
@@ -160,8 +160,8 @@
       {
         "path": "src/memory/poisoning.rs",
         "role": "implementation",
-        "byte_len": 17836,
-        "sha256": "01ce73cc8a00672a514bde7b673cd612f9547da9523e8f7badea3ac5ff6ce40f"
+        "byte_len": 19782,
+        "sha256": "b6c5b44cafab23854514a47f07776ee046499d8f41f967f6238028492e1c5ede"
       },
       {
         "path": "src/memory/preference/consolidation.rs",
@@ -1036,8 +1036,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 11.971830985915492,
-      "retrieval_latency_p50_ms": 3.402375,
-      "retrieval_latency_p95_ms": 7.5872090000000005,
+      "retrieval_latency_p50_ms": 2.557541,
+      "retrieval_latency_p95_ms": 3.9841249999999997,
       "metrics": {
         "count": 61,
         "hit_at_k": 0.5245901639344263,
@@ -1054,8 +1054,8 @@
       "abstention_queries": 0,
       "abstention_passed": 0,
       "query_tokens_per_query": 8.933333333333334,
-      "retrieval_latency_p50_ms": 2.768375,
-      "retrieval_latency_p95_ms": 14.568041000000001,
+      "retrieval_latency_p50_ms": 2.103042,
+      "retrieval_latency_p95_ms": 2.3925840000000003,
       "metrics": {
         "count": 15,
         "hit_at_k": 0.0,
@@ -1072,8 +1072,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 12.785714285714286,
-      "retrieval_latency_p50_ms": 3.888292,
-      "retrieval_latency_p95_ms": 7.5872090000000005,
+      "retrieval_latency_p50_ms": 2.821167,
+      "retrieval_latency_p95_ms": 4.122083,
       "metrics": {
         "count": 46,
         "hit_at_k": 0.6956521739130435,
@@ -1091,8 +1091,8 @@
         "abstention_queries": 10,
         "abstention_passed": 10,
         "query_tokens_per_query": 12.0,
-        "retrieval_latency_p50_ms": 3.248959,
-        "retrieval_latency_p95_ms": 12.5655,
+        "retrieval_latency_p50_ms": 2.496125,
+        "retrieval_latency_p95_ms": 3.515583,
         "metrics": null
       },
       "failure_lesson": {
@@ -1101,8 +1101,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.0,
-        "retrieval_latency_p50_ms": 4.637166,
-        "retrieval_latency_p95_ms": 4.637166,
+        "retrieval_latency_p50_ms": 3.839417,
+        "retrieval_latency_p95_ms": 3.839417,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -1119,8 +1119,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.8,
-        "retrieval_latency_p50_ms": 4.0279169999999995,
-        "retrieval_latency_p95_ms": 7.411625,
+        "retrieval_latency_p50_ms": 3.07025,
+        "retrieval_latency_p95_ms": 3.463333,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -1137,8 +1137,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.6,
-        "retrieval_latency_p50_ms": 4.718041,
-        "retrieval_latency_p95_ms": 7.5872090000000005,
+        "retrieval_latency_p50_ms": 3.931584,
+        "retrieval_latency_p95_ms": 4.207041,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -1155,8 +1155,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 7.4,
-        "retrieval_latency_p50_ms": 2.940375,
-        "retrieval_latency_p95_ms": 18.385833,
+        "retrieval_latency_p50_ms": 2.037917,
+        "retrieval_latency_p95_ms": 3.609667,
         "metrics": {
           "count": 10,
           "hit_at_k": 0.0,
@@ -1173,8 +1173,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 11.75,
-        "retrieval_latency_p50_ms": 2.78625,
-        "retrieval_latency_p95_ms": 3.333958,
+        "retrieval_latency_p50_ms": 1.917583,
+        "retrieval_latency_p95_ms": 2.530084,
         "metrics": {
           "count": 4,
           "hit_at_k": 0.0,
@@ -1191,8 +1191,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 6.0,
-        "retrieval_latency_p50_ms": 2.975542,
-        "retrieval_latency_p95_ms": 2.975542,
+        "retrieval_latency_p50_ms": 2.26,
+        "retrieval_latency_p95_ms": 2.26,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -1209,8 +1209,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.6,
-        "retrieval_latency_p50_ms": 3.814625,
-        "retrieval_latency_p95_ms": 4.225582999999999,
+        "retrieval_latency_p50_ms": 2.821208,
+        "retrieval_latency_p95_ms": 3.087042,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -1233,7 +1233,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.572792,
+        "retrieval_latency_ms": 3.609667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1246,7 +1246,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.9780420000000003,
+        "retrieval_latency_ms": 2.268584,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1259,7 +1259,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 18.385833,
+        "retrieval_latency_ms": 1.51725,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1272,7 +1272,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.604208,
+        "retrieval_latency_ms": 1.6683329999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1285,7 +1285,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.63625,
+        "retrieval_latency_ms": 1.3708749999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1298,7 +1298,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.0456670000000003,
+        "retrieval_latency_ms": 2.037917,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1311,7 +1311,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.14575,
+        "retrieval_latency_ms": 2.085875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1324,7 +1324,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.2789170000000003,
+        "retrieval_latency_ms": 1.903667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1337,7 +1337,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.710042,
+        "retrieval_latency_ms": 1.8892920000000002,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1350,7 +1350,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.940375,
+        "retrieval_latency_ms": 2.3093329999999996,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1365,7 +1365,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.0465420000000005,
+        "retrieval_latency_ms": 3.3904579999999997,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1380,7 +1380,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.9469580000000004,
+        "retrieval_latency_ms": 2.953875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1395,7 +1395,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.956917,
+        "retrieval_latency_ms": 3.007375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1410,7 +1410,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.0279169999999995,
+        "retrieval_latency_ms": 2.970125,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1425,7 +1425,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.678416,
+        "retrieval_latency_ms": 3.463333,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1441,7 +1441,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.3565,
+        "retrieval_latency_ms": 3.294917,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1456,7 +1456,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.411625,
+        "retrieval_latency_ms": 3.076375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1472,7 +1472,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.3688340000000006,
+        "retrieval_latency_ms": 2.758,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1488,7 +1488,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.001958,
+        "retrieval_latency_ms": 3.07025,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1503,7 +1503,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.888292,
+        "retrieval_latency_ms": 3.0361659999999997,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1518,7 +1518,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.814625,
+        "retrieval_latency_ms": 3.005875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1533,7 +1533,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.108667,
+        "retrieval_latency_ms": 2.7607920000000004,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1548,7 +1548,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.653083,
+        "retrieval_latency_ms": 2.821208,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1563,7 +1563,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.426875,
+        "retrieval_latency_ms": 2.725625,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1578,7 +1578,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.05425,
+        "retrieval_latency_ms": 2.8039169999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1593,7 +1593,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.509708,
+        "retrieval_latency_ms": 2.821167,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1608,7 +1608,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.894709,
+        "retrieval_latency_ms": 2.860417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1623,7 +1623,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.433167,
+        "retrieval_latency_ms": 2.807959,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1638,7 +1638,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.349458,
+        "retrieval_latency_ms": 3.087042,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1653,7 +1653,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.225582999999999,
+        "retrieval_latency_ms": 2.823959,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1666,7 +1666,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.267209,
+        "retrieval_latency_ms": 3.515583,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1679,7 +1679,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.402375,
+        "retrieval_latency_ms": 2.557541,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1692,7 +1692,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.248959,
+        "retrieval_latency_ms": 2.811208,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1705,7 +1705,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 2.7578329999999998,
+        "retrieval_latency_ms": 2.357583,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1718,7 +1718,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 12.5655,
+        "retrieval_latency_ms": 2.496125,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1731,7 +1731,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 2.870667,
+        "retrieval_latency_ms": 2.1115830000000004,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1744,7 +1744,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.2121250000000003,
+        "retrieval_latency_ms": 2.348667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1757,7 +1757,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 2.289334,
+        "retrieval_latency_ms": 2.034667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1770,7 +1770,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 2.704458,
+        "retrieval_latency_ms": 2.382875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1783,7 +1783,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.58275,
+        "retrieval_latency_ms": 2.795375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1798,7 +1798,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.637166,
+        "retrieval_latency_ms": 3.839417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1814,7 +1814,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.40075,
+        "retrieval_latency_ms": 3.5855840000000003,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1830,7 +1830,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.718041,
+        "retrieval_latency_ms": 3.550709,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1846,7 +1846,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 5.189916,
+        "retrieval_latency_ms": 4.207041,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1862,7 +1862,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.720541,
+        "retrieval_latency_ms": 4.122083,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1878,7 +1878,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.56375,
+        "retrieval_latency_ms": 4.172708,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1894,7 +1894,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.407625,
+        "retrieval_latency_ms": 3.681709,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1910,7 +1910,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.912917,
+        "retrieval_latency_ms": 3.931584,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1926,7 +1926,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.22475,
+        "retrieval_latency_ms": 3.9056249999999997,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1942,7 +1942,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 4.284625,
+        "retrieval_latency_ms": 3.9841249999999997,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1958,7 +1958,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.5872090000000005,
+        "retrieval_latency_ms": 3.834625,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1971,7 +1971,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.925291,
+        "retrieval_latency_ms": 2.191542,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1984,7 +1984,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.416625,
+        "retrieval_latency_ms": 2.298291,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -1997,7 +1997,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.9497500000000003,
+        "retrieval_latency_ms": 2.063291,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2010,7 +2010,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.070291,
+        "retrieval_latency_ms": 2.311708,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2023,7 +2023,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.78975,
+        "retrieval_latency_ms": 2.103042,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2036,7 +2036,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 14.568041000000001,
+        "retrieval_latency_ms": 1.988208,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2049,7 +2049,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.768375,
+        "retrieval_latency_ms": 2.3925840000000003,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2062,7 +2062,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.326542,
+        "retrieval_latency_ms": 1.940416,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2075,7 +2075,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.3645419999999997,
+        "retrieval_latency_ms": 2.143541,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2088,7 +2088,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.349084,
+        "retrieval_latency_ms": 2.019709,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2101,7 +2101,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.441166,
+        "retrieval_latency_ms": 2.2309579999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2114,7 +2114,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.892667,
+        "retrieval_latency_ms": 2.26575,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2127,7 +2127,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.405458,
+        "retrieval_latency_ms": 1.946709,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2140,7 +2140,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.065791,
+        "retrieval_latency_ms": 1.9537909999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2153,7 +2153,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.595333,
+        "retrieval_latency_ms": 1.9363329999999999,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2166,7 +2166,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.333958,
+        "retrieval_latency_ms": 2.530084,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2179,7 +2179,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.78625,
+        "retrieval_latency_ms": 1.917583,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2192,7 +2192,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.528875,
+        "retrieval_latency_ms": 1.052833,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2205,7 +2205,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.747583,
+        "retrieval_latency_ms": 0.997333,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2221,7 +2221,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.975542,
+        "retrieval_latency_ms": 2.26,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2236,8 +2236,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 11.971830985915492,
-      "retrieval_latency_p50_ms": 4.684541,
-      "retrieval_latency_p95_ms": 9.302833,
+      "retrieval_latency_p50_ms": 2.5626249999999997,
+      "retrieval_latency_p95_ms": 6.547708,
       "metrics": {
         "count": 61,
         "hit_at_k": 0.5245901639344263,
@@ -2254,8 +2254,8 @@
       "abstention_queries": 0,
       "abstention_passed": 0,
       "query_tokens_per_query": 8.933333333333334,
-      "retrieval_latency_p50_ms": 3.616875,
-      "retrieval_latency_p95_ms": 7.940833,
+      "retrieval_latency_p50_ms": 2.056666,
+      "retrieval_latency_p95_ms": 2.3145000000000002,
       "metrics": {
         "count": 15,
         "hit_at_k": 0.0,
@@ -2272,8 +2272,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 12.785714285714286,
-      "retrieval_latency_p50_ms": 5.3550830000000005,
-      "retrieval_latency_p95_ms": 10.014334,
+      "retrieval_latency_p50_ms": 4.492042,
+      "retrieval_latency_p95_ms": 6.693542,
       "metrics": {
         "count": 46,
         "hit_at_k": 0.6956521739130435,
@@ -2291,8 +2291,8 @@
         "abstention_queries": 10,
         "abstention_passed": 10,
         "query_tokens_per_query": 12.0,
-        "retrieval_latency_p50_ms": 4.0042089999999995,
-        "retrieval_latency_p95_ms": 4.7256659999999995,
+        "retrieval_latency_p50_ms": 2.560667,
+        "retrieval_latency_p95_ms": 3.1582500000000002,
         "metrics": null
       },
       "failure_lesson": {
@@ -2301,8 +2301,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.0,
-        "retrieval_latency_p50_ms": 8.621084,
-        "retrieval_latency_p95_ms": 8.621084,
+        "retrieval_latency_p50_ms": 6.693542,
+        "retrieval_latency_p95_ms": 6.693542,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -2319,8 +2319,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.8,
-        "retrieval_latency_p50_ms": 6.073,
-        "retrieval_latency_p95_ms": 7.533625000000001,
+        "retrieval_latency_p50_ms": 5.155708,
+        "retrieval_latency_p95_ms": 5.8455,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -2337,8 +2337,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.6,
-        "retrieval_latency_p50_ms": 8.579165999999999,
-        "retrieval_latency_p95_ms": 11.724,
+        "retrieval_latency_p50_ms": 6.51975,
+        "retrieval_latency_p95_ms": 6.747708,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -2355,8 +2355,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 7.4,
-        "retrieval_latency_p50_ms": 2.848833,
-        "retrieval_latency_p95_ms": 4.684541,
+        "retrieval_latency_p50_ms": 2.056375,
+        "retrieval_latency_p95_ms": 2.3635829999999998,
         "metrics": {
           "count": 10,
           "hit_at_k": 0.0,
@@ -2373,8 +2373,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 11.75,
-        "retrieval_latency_p50_ms": 3.035583,
-        "retrieval_latency_p95_ms": 3.372459,
+        "retrieval_latency_p50_ms": 1.9005420000000002,
+        "retrieval_latency_p95_ms": 2.361541,
         "metrics": {
           "count": 4,
           "hit_at_k": 0.0,
@@ -2391,8 +2391,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 6.0,
-        "retrieval_latency_p50_ms": 2.793167,
-        "retrieval_latency_p95_ms": 2.793167,
+        "retrieval_latency_p50_ms": 2.5626249999999997,
+        "retrieval_latency_p95_ms": 2.5626249999999997,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -2409,8 +2409,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.6,
-        "retrieval_latency_p50_ms": 5.779167,
-        "retrieval_latency_p95_ms": 20.270500000000002,
+        "retrieval_latency_p50_ms": 4.863250000000001,
+        "retrieval_latency_p95_ms": 5.663542,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -2433,7 +2433,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.848833,
+        "retrieval_latency_ms": 2.186125,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2446,7 +2446,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.940083,
+        "retrieval_latency_ms": 1.9793340000000001,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2459,7 +2459,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.035292,
+        "retrieval_latency_ms": 1.5016669999999999,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2472,7 +2472,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.284458,
+        "retrieval_latency_ms": 2.015666,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2485,7 +2485,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.151416,
+        "retrieval_latency_ms": 1.438167,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2498,7 +2498,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.6458340000000002,
+        "retrieval_latency_ms": 2.056375,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2511,7 +2511,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.684541,
+        "retrieval_latency_ms": 2.154166,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2524,7 +2524,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.923167,
+        "retrieval_latency_ms": 2.024,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2537,7 +2537,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.7902500000000003,
+        "retrieval_latency_ms": 2.0645,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2550,7 +2550,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.2338750000000003,
+        "retrieval_latency_ms": 2.3635829999999998,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -2568,7 +2568,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.746375,
+        "retrieval_latency_ms": 4.572208000000001,
         "hops": 2,
         "entities_discovered": [
           "Kestrelnook",
@@ -2589,7 +2589,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.840291,
+        "retrieval_latency_ms": 5.167792,
         "hops": 2,
         "entities_discovered": [
           "Lumenquay",
@@ -2612,7 +2612,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.529415999999999,
+        "retrieval_latency_ms": 4.376375,
         "hops": 2,
         "entities_discovered": [
           "Cinderbloom",
@@ -2633,7 +2633,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.695958999999999,
+        "retrieval_latency_ms": 5.1762500000000005,
         "hops": 2,
         "entities_discovered": [
           "Brindleforge",
@@ -2655,7 +2655,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.894833,
+        "retrieval_latency_ms": 5.043166,
         "hops": 2,
         "entities_discovered": [
           "Vellumspire",
@@ -2678,7 +2678,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.533625000000001,
+        "retrieval_latency_ms": 5.8455,
         "hops": 2,
         "entities_discovered": [
           "Hollowspan",
@@ -2703,7 +2703,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.238958,
+        "retrieval_latency_ms": 4.219958,
         "hops": 2,
         "entities_discovered": [
           "Paleravine",
@@ -2724,7 +2724,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.073,
+        "retrieval_latency_ms": 5.155708,
         "hops": 2,
         "entities_discovered": [
           "Copperoven",
@@ -2747,7 +2747,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.7227500000000004,
+        "retrieval_latency_ms": 5.04125,
         "hops": 2,
         "entities_discovered": [
           "Cyanward",
@@ -2770,7 +2770,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.4789579999999996,
+        "retrieval_latency_ms": 5.347209,
         "hops": 2,
         "entities_discovered": [
           "Violetdome",
@@ -2793,7 +2793,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.51825,
+        "retrieval_latency_ms": 4.771625,
         "hops": 2,
         "entities_discovered": [
           "Kestrelnook",
@@ -2815,7 +2815,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.779167,
+        "retrieval_latency_ms": 4.597542,
         "hops": 2,
         "entities_discovered": [
           "Lumenquay",
@@ -2837,7 +2837,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.543834,
+        "retrieval_latency_ms": 4.863250000000001,
         "hops": 2,
         "entities_discovered": [
           "Cinderbloom",
@@ -2859,7 +2859,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 8.292292,
+        "retrieval_latency_ms": 4.864208,
         "hops": 2,
         "entities_discovered": [
           "Brindleforge",
@@ -2881,7 +2881,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 20.270500000000002,
+        "retrieval_latency_ms": 4.975833,
         "hops": 2,
         "entities_discovered": [
           "Vellumspire",
@@ -2903,7 +2903,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.3550830000000005,
+        "retrieval_latency_ms": 4.492042,
         "hops": 2,
         "entities_discovered": [
           "Hollowspan",
@@ -2925,7 +2925,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.119708,
+        "retrieval_latency_ms": 5.663542,
         "hops": 2,
         "entities_discovered": [
           "Paleravine",
@@ -2949,7 +2949,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.177333,
+        "retrieval_latency_ms": 4.66325,
         "hops": 2,
         "entities_discovered": [
           "Copperoven",
@@ -2971,7 +2971,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.044792,
+        "retrieval_latency_ms": 4.252167,
         "hops": 2,
         "entities_discovered": [
           "Cyanward",
@@ -2993,7 +2993,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.006625,
+        "retrieval_latency_ms": 4.952708,
         "hops": 2,
         "entities_discovered": [
           "Violetdome",
@@ -3010,7 +3010,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.7256659999999995,
+        "retrieval_latency_ms": 3.1582500000000002,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3023,7 +3023,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.462167,
+        "retrieval_latency_ms": 2.560667,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3036,7 +3036,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.91825,
+        "retrieval_latency_ms": 2.432666,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3049,7 +3049,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.085209,
+        "retrieval_latency_ms": 2.175208,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3062,7 +3062,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.719042,
+        "retrieval_latency_ms": 2.637792,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3075,7 +3075,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.487416,
+        "retrieval_latency_ms": 2.089791,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3088,7 +3088,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.229417,
+        "retrieval_latency_ms": 2.32125,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3101,7 +3101,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.0042089999999995,
+        "retrieval_latency_ms": 1.97825,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3114,7 +3114,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.8860409999999996,
+        "retrieval_latency_ms": 2.655833,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3127,7 +3127,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.262958,
+        "retrieval_latency_ms": 2.946541,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3142,7 +3142,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 8.621084,
+        "retrieval_latency_ms": 6.693542,
         "hops": 1,
         "entities_discovered": [
           "Failureforge",
@@ -3168,7 +3168,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.9675,
+        "retrieval_latency_ms": 5.994249999999999,
         "hops": 2,
         "entities_discovered": [
           "Kestrelnook",
@@ -3193,7 +3193,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 10.014334,
+        "retrieval_latency_ms": 6.355084000000001,
         "hops": 2,
         "entities_discovered": [
           "Lumenquay",
@@ -3218,7 +3218,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 11.724,
+        "retrieval_latency_ms": 6.415166,
         "hops": 2,
         "entities_discovered": [
           "Cinderbloom",
@@ -3243,7 +3243,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.774917,
+        "retrieval_latency_ms": 6.547708,
         "hops": 2,
         "entities_discovered": [
           "Brindleforge",
@@ -3268,7 +3268,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 8.229958,
+        "retrieval_latency_ms": 6.537249999999999,
         "hops": 2,
         "entities_discovered": [
           "Vellumspire",
@@ -3293,7 +3293,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.987665999999999,
+        "retrieval_latency_ms": 6.293166,
         "hops": 2,
         "entities_discovered": [
           "Hollowspan",
@@ -3318,7 +3318,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 8.992834,
+        "retrieval_latency_ms": 6.747708,
         "hops": 2,
         "entities_discovered": [
           "Paleravine",
@@ -3343,7 +3343,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 9.302833,
+        "retrieval_latency_ms": 6.51975,
         "hops": 2,
         "entities_discovered": [
           "Copperoven",
@@ -3368,7 +3368,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 8.579165999999999,
+        "retrieval_latency_ms": 6.11775,
         "hops": 2,
         "entities_discovered": [
           "Cyanward",
@@ -3393,7 +3393,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.97025,
+        "retrieval_latency_ms": 6.7456249999999995,
         "hops": 2,
         "entities_discovered": [
           "Violetdome",
@@ -3412,7 +3412,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.012499999999999,
+        "retrieval_latency_ms": 2.1835,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3425,7 +3425,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.7687079999999997,
+        "retrieval_latency_ms": 2.241542,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3438,7 +3438,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.616875,
+        "retrieval_latency_ms": 2.0974169999999996,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3451,7 +3451,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.743083,
+        "retrieval_latency_ms": 2.14475,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3464,7 +3464,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.8137090000000002,
+        "retrieval_latency_ms": 1.9437499999999999,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3477,7 +3477,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.142208,
+        "retrieval_latency_ms": 1.86125,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3490,7 +3490,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.1784159999999995,
+        "retrieval_latency_ms": 2.3145000000000002,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3503,7 +3503,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.090291000000001,
+        "retrieval_latency_ms": 1.975292,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3516,7 +3516,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.434,
+        "retrieval_latency_ms": 1.9878339999999999,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3529,7 +3529,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.940833,
+        "retrieval_latency_ms": 2.056666,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3542,7 +3542,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.203958,
+        "retrieval_latency_ms": 2.035584,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3555,7 +3555,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.525167,
+        "retrieval_latency_ms": 2.159208,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3568,7 +3568,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.379875,
+        "retrieval_latency_ms": 1.913625,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3581,7 +3581,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.261792000000001,
+        "retrieval_latency_ms": 2.2715,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3594,7 +3594,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.926958,
+        "retrieval_latency_ms": 2.017291,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3607,7 +3607,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.372459,
+        "retrieval_latency_ms": 2.361541,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3620,7 +3620,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.035583,
+        "retrieval_latency_ms": 1.9005420000000002,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3633,7 +3633,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.434416,
+        "retrieval_latency_ms": 1.022834,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3646,7 +3646,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.20525,
+        "retrieval_latency_ms": 0.96925,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3662,7 +3662,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.793167,
+        "retrieval_latency_ms": 2.5626249999999997,
         "hops": 1,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3677,8 +3677,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 11.971830985915492,
-      "retrieval_latency_p50_ms": 4.959083000000001,
-      "retrieval_latency_p95_ms": 8.319958,
+      "retrieval_latency_p50_ms": 3.429625,
+      "retrieval_latency_p95_ms": 4.6823749999999995,
       "metrics": {
         "count": 61,
         "hit_at_k": 0.7704918032786885,
@@ -3695,8 +3695,8 @@
       "abstention_queries": 0,
       "abstention_passed": 0,
       "query_tokens_per_query": 8.933333333333334,
-      "retrieval_latency_p50_ms": 4.830417,
-      "retrieval_latency_p95_ms": 12.152709,
+      "retrieval_latency_p50_ms": 3.662125,
+      "retrieval_latency_p95_ms": 3.975416,
       "metrics": {
         "count": 15,
         "hit_at_k": 1.0,
@@ -3713,8 +3713,8 @@
       "abstention_queries": 10,
       "abstention_passed": 10,
       "query_tokens_per_query": 12.785714285714286,
-      "retrieval_latency_p50_ms": 5.09825,
-      "retrieval_latency_p95_ms": 8.319958,
+      "retrieval_latency_p50_ms": 3.366042,
+      "retrieval_latency_p95_ms": 4.696959,
       "metrics": {
         "count": 46,
         "hit_at_k": 0.6956521739130435,
@@ -3732,8 +3732,8 @@
         "abstention_queries": 10,
         "abstention_passed": 10,
         "query_tokens_per_query": 12.0,
-        "retrieval_latency_p50_ms": 4.492792,
-        "retrieval_latency_p95_ms": 8.319958,
+        "retrieval_latency_p50_ms": 2.688458,
+        "retrieval_latency_p95_ms": 3.757667,
         "metrics": null
       },
       "failure_lesson": {
@@ -3742,8 +3742,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.0,
-        "retrieval_latency_p50_ms": 5.796375,
-        "retrieval_latency_p95_ms": 5.796375,
+        "retrieval_latency_p50_ms": 3.771083,
+        "retrieval_latency_p95_ms": 3.771083,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -3760,8 +3760,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.8,
-        "retrieval_latency_p50_ms": 5.225333,
-        "retrieval_latency_p95_ms": 7.954334,
+        "retrieval_latency_p50_ms": 3.656417,
+        "retrieval_latency_p95_ms": 3.95925,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -3778,8 +3778,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 19.6,
-        "retrieval_latency_p50_ms": 6.343292,
-        "retrieval_latency_p95_ms": 9.483,
+        "retrieval_latency_p50_ms": 4.681875000000001,
+        "retrieval_latency_p95_ms": 4.774333,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -3796,8 +3796,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 7.4,
-        "retrieval_latency_p50_ms": 3.127958,
-        "retrieval_latency_p95_ms": 11.160583,
+        "retrieval_latency_p50_ms": 2.0976250000000003,
+        "retrieval_latency_p95_ms": 2.639042,
         "metrics": {
           "count": 10,
           "hit_at_k": 0.0,
@@ -3814,8 +3814,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 11.75,
-        "retrieval_latency_p50_ms": 2.767709,
-        "retrieval_latency_p95_ms": 3.409708,
+        "retrieval_latency_p50_ms": 1.845667,
+        "retrieval_latency_p95_ms": 2.5612920000000003,
         "metrics": {
           "count": 4,
           "hit_at_k": 0.0,
@@ -3832,8 +3832,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 6.0,
-        "retrieval_latency_p50_ms": 3.808875,
-        "retrieval_latency_p95_ms": 3.808875,
+        "retrieval_latency_p50_ms": 2.600625,
+        "retrieval_latency_p95_ms": 2.600625,
         "metrics": {
           "count": 1,
           "hit_at_k": 1.0,
@@ -3850,8 +3850,8 @@
         "abstention_queries": 0,
         "abstention_passed": 0,
         "query_tokens_per_query": 12.6,
-        "retrieval_latency_p50_ms": 5.789667,
-        "retrieval_latency_p95_ms": 6.185541,
+        "retrieval_latency_p50_ms": 3.403875,
+        "retrieval_latency_p95_ms": 3.891291,
         "metrics": {
           "count": 10,
           "hit_at_k": 1.0,
@@ -3874,7 +3874,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 11.160583,
+        "retrieval_latency_ms": 2.358917,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3887,7 +3887,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.4503329999999997,
+        "retrieval_latency_ms": 2.278791,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3900,7 +3900,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.6610829999999996,
+        "retrieval_latency_ms": 1.448417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3913,7 +3913,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.462542,
+        "retrieval_latency_ms": 1.7093749999999999,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3926,7 +3926,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.814291,
+        "retrieval_latency_ms": 1.308209,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3939,7 +3939,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.643208,
+        "retrieval_latency_ms": 2.105083,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3952,7 +3952,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.827333,
+        "retrieval_latency_ms": 2.0976250000000003,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3965,7 +3965,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.5527919999999997,
+        "retrieval_latency_ms": 1.987375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3978,7 +3978,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.127958,
+        "retrieval_latency_ms": 2.092417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -3991,7 +3991,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.670375,
+        "retrieval_latency_ms": 2.639042,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4006,7 +4006,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.856625,
+        "retrieval_latency_ms": 3.95925,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4021,7 +4021,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.0123750000000005,
+        "retrieval_latency_ms": 3.42325,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4036,7 +4036,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.661958,
+        "retrieval_latency_ms": 3.413084,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4051,7 +4051,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 7.954334,
+        "retrieval_latency_ms": 3.9175,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4066,7 +4066,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.9276670000000005,
+        "retrieval_latency_ms": 3.729666,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4082,7 +4082,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.160833,
+        "retrieval_latency_ms": 3.596292,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4097,7 +4097,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.188708,
+        "retrieval_latency_ms": 3.656417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4113,7 +4113,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.225333,
+        "retrieval_latency_ms": 3.6131670000000002,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4129,7 +4129,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.892834000000001,
+        "retrieval_latency_ms": 3.545917,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4144,7 +4144,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.6825,
+        "retrieval_latency_ms": 3.686334,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4159,7 +4159,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.789667,
+        "retrieval_latency_ms": 3.2906250000000004,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4174,7 +4174,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.924458,
+        "retrieval_latency_ms": 3.403875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4189,7 +4189,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.09825,
+        "retrieval_latency_ms": 3.465667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4204,7 +4204,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.242083,
+        "retrieval_latency_ms": 3.336083,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4219,7 +4219,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.165375,
+        "retrieval_latency_ms": 3.891291,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4234,7 +4234,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.918083,
+        "retrieval_latency_ms": 3.429625,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4249,7 +4249,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.004167000000001,
+        "retrieval_latency_ms": 3.366042,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4264,7 +4264,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.6845,
+        "retrieval_latency_ms": 3.4840829999999996,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4279,7 +4279,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 6.185541,
+        "retrieval_latency_ms": 3.211875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4294,7 +4294,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.959083000000001,
+        "retrieval_latency_ms": 3.2164580000000003,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4307,7 +4307,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 5.657958,
+        "retrieval_latency_ms": 3.757667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4320,7 +4320,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 8.319958,
+        "retrieval_latency_ms": 2.825667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4333,7 +4333,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.492792,
+        "retrieval_latency_ms": 2.646875,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4346,7 +4346,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.542833,
+        "retrieval_latency_ms": 2.413583,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4359,7 +4359,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.636125,
+        "retrieval_latency_ms": 2.878584,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4372,7 +4372,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.0379579999999997,
+        "retrieval_latency_ms": 2.40975,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4385,7 +4385,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 3.3933750000000003,
+        "retrieval_latency_ms": 2.558459,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4398,7 +4398,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.2706669999999995,
+        "retrieval_latency_ms": 2.32775,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4411,7 +4411,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.7590829999999995,
+        "retrieval_latency_ms": 2.688458,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4424,7 +4424,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 0,
-        "retrieval_latency_ms": 4.93975,
+        "retrieval_latency_ms": 2.982375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4439,7 +4439,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.796375,
+        "retrieval_latency_ms": 3.771083,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4455,7 +4455,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.343292,
+        "retrieval_latency_ms": 4.456665999999999,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4471,7 +4471,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 5.888208,
+        "retrieval_latency_ms": 4.246417,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4487,7 +4487,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.5335,
+        "retrieval_latency_ms": 4.696959,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4503,7 +4503,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.626583999999999,
+        "retrieval_latency_ms": 4.757416,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4519,7 +4519,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 9.483,
+        "retrieval_latency_ms": 4.774333,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4535,7 +4535,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.077542,
+        "retrieval_latency_ms": 4.330167,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4551,7 +4551,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.016541999999999,
+        "retrieval_latency_ms": 4.579833,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4567,7 +4567,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.1419999999999995,
+        "retrieval_latency_ms": 4.52375,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4583,7 +4583,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 7.916042,
+        "retrieval_latency_ms": 4.681875000000001,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4599,7 +4599,7 @@
         ],
         "matched_refs": 2,
         "expected_refs": 2,
-        "retrieval_latency_ms": 6.253875,
+        "retrieval_latency_ms": 4.6823749999999995,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4614,7 +4614,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.719374999999999,
+        "retrieval_latency_ms": 3.9003750000000004,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4629,7 +4629,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.329750000000001,
+        "retrieval_latency_ms": 3.806292,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4644,7 +4644,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.667,
+        "retrieval_latency_ms": 3.6527920000000003,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4659,7 +4659,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 12.152709,
+        "retrieval_latency_ms": 3.5913749999999998,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4674,7 +4674,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.720875,
+        "retrieval_latency_ms": 3.975416,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4689,7 +4689,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.2652920000000005,
+        "retrieval_latency_ms": 3.786083,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4704,7 +4704,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.252,
+        "retrieval_latency_ms": 3.911584,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4719,7 +4719,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.115792,
+        "retrieval_latency_ms": 3.662125,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4734,7 +4734,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.240749999999999,
+        "retrieval_latency_ms": 3.791459,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4749,7 +4749,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.480125,
+        "retrieval_latency_ms": 3.9316250000000004,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4764,7 +4764,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.830417,
+        "retrieval_latency_ms": 3.638583,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4779,7 +4779,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.846708,
+        "retrieval_latency_ms": 3.582917,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4794,7 +4794,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.320208,
+        "retrieval_latency_ms": 3.328,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4809,7 +4809,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 5.557292,
+        "retrieval_latency_ms": 3.3518749999999997,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4824,7 +4824,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 4.765458000000001,
+        "retrieval_latency_ms": 3.4090420000000003,
         "hops": 2,
         "entities_discovered": [],
         "graph_result_count": 1
@@ -4837,7 +4837,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.409708,
+        "retrieval_latency_ms": 2.5612920000000003,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4850,7 +4850,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.767709,
+        "retrieval_latency_ms": 1.845667,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4863,7 +4863,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 1.527083,
+        "retrieval_latency_ms": 1.0399999999999998,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4876,7 +4876,7 @@
         "retrieved_ids": [],
         "matched_refs": 0,
         "expected_refs": 1,
-        "retrieval_latency_ms": 2.2346660000000003,
+        "retrieval_latency_ms": 0.967792,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4892,7 +4892,7 @@
         ],
         "matched_refs": 1,
         "expected_refs": 1,
-        "retrieval_latency_ms": 3.808875,
+        "retrieval_latency_ms": 2.600625,
         "hops": null,
         "entities_discovered": [],
         "graph_result_count": 0
@@ -4906,7 +4906,7 @@
     "non_associative_recall_at_k": 0.0,
     "non_associative_evidence_recall_at_k": 0.0,
     "non_associative_ndcg_at_10": 0.0,
-    "p95_latency_ms": 0.7327489999999992
+    "p95_latency_ms": 0.6982499999999998
   },
   "checks": {
     "associative_slice_present": true,

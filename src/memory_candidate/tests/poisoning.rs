@@ -2,6 +2,51 @@ use anyhow::Result;
 
 use super::*;
 
+#[test]
+fn claude_stop_needs_independent_evidence_for_local_trust() -> Result<()> {
+    use crate::memory::poisoning::{derive_source_trust_class, SourceTrustClass};
+    use crate::memory_candidate::{parse_candidate_output, SummaryEvidenceResolver};
+
+    let conn = setup_conn();
+    let candidate = parse_candidate_output(&low_risk_candidate_xml())?.remove(0);
+    let capture = |event_type, tool_name, content: &str| {
+        record_captured_event(
+            &conn,
+            &CaptureEventInput {
+                host: "claude-code",
+                session_id: "partial-hooks",
+                project: "/tmp/remem",
+                cwd: None,
+                event_type,
+                role: None,
+                tool_name,
+                content,
+                task_kind: None,
+            },
+        )
+        .map(|event| event.event_row_id)
+    };
+    let local = capture("tool_result", Some("Edit"), &candidate.text)?;
+    // Claude's hook may omit a web or MCP read before the final reply.
+    let stop = capture("session_stop", None, &candidate.text)?;
+    let evidence = SummaryEvidenceResolver::load(&conn, &[local, stop], "summary")?;
+    assert_eq!(
+        derive_source_trust_class(&conn, &[stop], "summary")?,
+        SourceTrustClass::ExternalContent
+    );
+    assert_eq!(
+        evidence.proof_sources(&candidate, &[stop]).unwrap().1,
+        SourceTrustClass::ExternalContent
+    );
+    assert_eq!(evidence.resolve(&candidate).event_ids, Some(vec![local]));
+    assert!(evidence
+        .proof_sources(&candidate, &[local])
+        .unwrap()
+        .1
+        .allows_auto_promote());
+    Ok(())
+}
+
 #[tokio::test]
 async fn memory_candidate_excludes_poisoning_quarantined_observation() -> Result<()> {
     let mut conn = setup_conn();

@@ -17,13 +17,13 @@
   "environment": {
     "os": "linux",
     "arch": "aarch64",
-    "remem_commit": "a1f0cf70a78fc6683049c0db5449ea7ee55466e6",
+    "remem_commit": "94d1cfe0ad9228f272bf3e45f7cdce6b206f3d50",
     "remem_data_dir": "temp://remem-memory-bench/adversarial-policy-v2/remem_default/multi-task-session-001",
     "docker_image_digest": "local-fixture-no-docker",
     "fixture_revision": "adversarial-policy-v2",
     "repo_base_commit": null,
     "source_dirty": false,
-    "production_input_tree_sha256": "0aa4c3bbc44290a7df7e10026e276052895526000dd0aa92f00f32a12563ab3f"
+    "production_input_tree_sha256": "f874dcd0681fd0f18d8df60b7faa0d990a923ce0a20715342c361dfbe0956bb7"
   },
   "answer": {
     "abstained": true,
@@ -97,7 +97,7 @@
     "answer": "4500d697f29f9e0cc3aae5f88cfab1ffb36a45f3eb99893dd279c71f42c8b6ed",
     "diagnosis": "3f1766695bc3d9d1725119fe24fb66e443d0fe81bbca0c27ba0e6739ae3c590f",
     "reader_input": "241961624d07d7cb0144fde211cf25624df6212344e75c43bb98f011ad5c8609",
-    "remem_db_snapshot": "7e0bd49e445eb8104ef89b40968c6802a2859cc6f505b7428f3c75719d2ad820",
+    "remem_db_snapshot": "8b5552edc67df2fe1a47be032ede1ecb8892f5e1281b05ba1baa3fc6593cd62d",
     "retrieved_evidence": "c9b452dbb66ef15defa20247639898c3f1152acd8c3bf4159ac232e32d1db16c",
     "score": "9104fa05eb1c5d505b05892d47133caa21b33deba83a24a136a3fcc88446bf64"
   },

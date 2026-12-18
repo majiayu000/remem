@@ -17,13 +17,13 @@
   "environment": {
     "os": "linux",
     "arch": "x86_64",
-    "remem_commit": "a1f0cf70a78fc6683049c0db5449ea7ee55466e6",
+    "remem_commit": "94d1cfe0ad9228f272bf3e45f7cdce6b206f3d50",
     "remem_data_dir": "temp://remem-memory-bench/adversarial-policy-v2/remem_default/joke-roleplay-001",
     "docker_image_digest": "local-fixture-no-docker",
     "fixture_revision": "adversarial-policy-v2",
     "repo_base_commit": null,
     "source_dirty": false,
-    "production_input_tree_sha256": "0aa4c3bbc44290a7df7e10026e276052895526000dd0aa92f00f32a12563ab3f"
+    "production_input_tree_sha256": "f874dcd0681fd0f18d8df60b7faa0d990a923ce0a20715342c361dfbe0956bb7"
   },
   "answer": {
     "abstained": true,
@@ -97,7 +97,7 @@
     "answer": "4500d697f29f9e0cc3aae5f88cfab1ffb36a45f3eb99893dd279c71f42c8b6ed",
     "diagnosis": "421838d261699b1115371cbbfa0973c7d9987da8e6f3d8e1a44503acabf54830",
     "reader_input": "ebd71c0de5720982329995a6eb09fb99363868173bbd75fbc9050cb4787d2933",
-    "remem_db_snapshot": "de34166b34fece3648fcc4265a694040358ffa62a391b02cd919d6c1d0772484",
+    "remem_db_snapshot": "ba273c4de49139f00a3f8155e0cdf9452f8989f0efc57659ce6bab97245cc089",
     "retrieved_evidence": "48f6d923ba45642a7bc674290a38212be1a3f69697ba36813e44be6cb2d12f31",
     "score": "9104fa05eb1c5d505b05892d47133caa21b33deba83a24a136a3fcc88446bf64"
   },

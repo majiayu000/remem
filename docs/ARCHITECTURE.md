@@ -69,7 +69,12 @@ as deterministic captured `message` events before the `session_stop` row in
 the same capture batch. User turns retain `user_prompt` trust, while assistant
 turns and the Stop row remain `external_content` because flattened assistant
 text cannot prove local provenance; meta/XML control turns are excluded from
-trusted identities. Git branch state is resolved once before the batch, and
+trusted identities. Claude's tool hook does not capture every web or MCP
+read. An earlier local event therefore cannot establish the origin of a Stop
+reply. When the same claim has direct local evidence, the existing per-claim
+resolver can bind it to that event. Bash classification checks the command
+when available, so URLs in local command output do not lower its trust.
+Git branch state is resolved once before the batch, and
 transcript-derived message events share the rollup prompt's 128-message/64 KiB
 aggregate budget.
 

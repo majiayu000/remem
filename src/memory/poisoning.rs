@@ -317,24 +317,34 @@ fn bash_content_fetches_external_content(content: Option<&str>) -> bool {
     let Some(content) = content else {
         return false;
     };
-    let mut haystack = content.to_ascii_lowercase();
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
-        for pointer in [
-            "/tool_input/command",
-            "/input/command",
-            "/command",
-            "/args/command",
-            "/tool_result/output",
-            "/output",
-        ] {
-            if let Some(text) = value.pointer(pointer).and_then(|value| value.as_str()) {
-                haystack.push('\n');
-                haystack.push_str(&text.to_ascii_lowercase());
-            }
-        }
-    }
+    // Judge the command, not its output: ordinary local commands such as
+    // `git push` or `cargo publish` print URLs without reading external text.
+    // Without a recognizable command field, fall back to the whole payload.
+    let command = serde_json::from_str::<serde_json::Value>(content)
+        .ok()
+        .and_then(|value| {
+            [
+                "/tool_input/command",
+                "/input/command",
+                "/command",
+                "/args/command",
+            ]
+            .into_iter()
+            .find_map(|pointer| {
+                value
+                    .pointer(pointer)
+                    .and_then(|value| value.as_str())
+                    .map(str::to_string)
+            })
+        });
+    let haystack = command.as_deref().unwrap_or(content).to_ascii_lowercase();
+    // `gh` returns issue, PR and comment text written by other people.
+    let runs_gh = haystack
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, ';' | '|' | '&' | '(' | '`'))
+        .any(|token| token == "gh");
 
-    haystack.contains("http://")
+    runs_gh
+        || haystack.contains("http://")
         || haystack.contains("https://")
         || haystack.contains("curl ")
         || haystack.contains("curl\t")
@@ -472,6 +482,54 @@ mod tests {
             SourceTrustClass::ExternalContent
         );
         Ok(())
+    }
+
+    #[test]
+    fn bash_classifies_the_command_even_when_output_mentions_a_url() {
+        for (command, output, expected) in [
+            (
+                "git push origin fix",
+                "remote: https://github.com/o/r/pull/new/fix",
+                SourceTrustClass::LocalToolOutput,
+            ),
+            (
+                "cargo test",
+                "see https://doc.rust-lang.org",
+                SourceTrustClass::LocalToolOutput,
+            ),
+            (
+                "gh pr view 7 --comments",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+            (
+                "cd repo && gh api repos/o/r",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+            (
+                "curl -s https://example.test",
+                "",
+                SourceTrustClass::ExternalContent,
+            ),
+        ] {
+            let content = serde_json::json!({
+                "tool_input": {"command": command},
+                "tool_response": {"output": output}
+            })
+            .to_string();
+            assert_eq!(
+                event_trust_class(
+                    "claude-code",
+                    "tool_result",
+                    None,
+                    Some("Bash"),
+                    Some(&content)
+                ),
+                expected,
+                "{command}"
+            );
+        }
     }
 
     #[test]
