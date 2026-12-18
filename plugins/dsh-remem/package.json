@@ -44,7 +44,7 @@
     "@deepseek-ai/dsh-agent-loop": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.5",
     "@types/node": "^22.0.0",
-    "typescript": "^5.9.3"
+    "typescript": "^7.0.2"
   },
   "dsh": {
     "bundle": {
