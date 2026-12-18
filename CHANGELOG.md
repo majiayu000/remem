@@ -6,7 +6,7 @@
 
 - Update the locked cookie, form_urlencoded, serde_json and url dependencies.
 
-## [0.7.21] - Unreleased
+## [0.7.21] - 2026-12-17
 
 ### Added
 
@@ -24,7 +24,7 @@
 - Shorten new audit run IDs, retain session-qualified prompt keys and all candidates, and reuse system counters within each doctor report.
 - Consolidate the memory full-text index in small steps during worker cleanup checks.
 
-## [0.7.20] - Unreleased
+## [0.7.20] - 2026-12-17
 
 ### Performance
 
@@ -32,50 +32,50 @@
   hooks on Unix can reuse a private database connection and recent retrieval
   results. Each session still runs its own injection gate and records its audit.
 
-## [0.7.19] - Unreleased
+## [0.7.19] - Not published (shipped in 0.7.20)
 
 ### Testing
 
 - Wait for the fixture and its reported usage before cancelling the subprocess in the usage accounting test.
 
-## [0.7.18] - Unreleased
+## [0.7.18] - 2026-12-07
 
 ### Fixed
 
 - Look past the first 512-row prompt-time scan once when it admits fewer than four memories: one extended pass re-ranks up to 4,096 rows, skips rows already scanned, and appends only rows that pass G2 and every other gate, so stores crowded by unattested approvals still get their current memories as hints. A shortfall left after the extended pass is still returned short and logged.
 
-## [0.7.17] - Unreleased
+## [0.7.17] - 2026-12-03
 
 ### Added
 
 - Let a single candidate approval cite the user's captured chat confirmation (#1153). `remem review approve <id> --confirmed-by-event <event_id>` and the HTTP approve and safe-approve `confirmed_by_event` field record `chat_confirmation_v1` when the cited `user_prompt_submit` event is in the candidate's project, newer than the candidate, at most 2 hours old, and has confirmed fewer than 20 candidates; otherwise the approval fails with the rule name and changes nothing. G2 accepts such an approval in place of the 0.80 confidence floor after re-checking the event and the approving receipt at read time; every other G2 check still applies. Uncited and batch approvals, including all existing ones, stay unattested. `remem review list` prints the latest user-message event id for the current session, `remem status` and `remem doctor` count approvals by attestation, and `remem why` names the proof and the cited event. Migration v097 adds the two columns without writing data.
 
-## [0.7.16] - Unreleased
+## [0.7.16] - 2026-12-03
 
 ### Fixed
 
 - Return the admitted prompt-time memories when the bounded G2 scan finds fewer than the target, logging the shortfall at error level, instead of failing the whole UserPromptSubmit hook. SessionStart and other strict readers still fail closed.
 
-## [0.7.15] - Unreleased
+## [0.7.15] - 2026-11-27
 
 ### Fixed
 
 - Keep Codex Stop successful after remem saves a failed capture for replay, and log the complete capture error (#1150).
 
-## [0.7.14] - Unreleased
+## [0.7.14] - Not published (shipped in 0.7.15)
 
 ### Removed
 
 - Retire the experimental routed MCP `search` projection (#934). `search` no longer declares `task_intent`, `role`, `risk`, `token_budget` or `include_superseded`, and its response no longer carries a `retrieval_plan` block. #934 was closed as not planned: an exploratory probe gave the same recall@5 (0.525) for every arm, and keyword intent resolution lowered P@5 from 0.492 to 0.184. The v0.7.0 identities of the five parameters and of the `search` tool schema are recorded in the GH969 `retired_surfaces` ledger, together with the REST `GET`/`HEAD /api/v1/search` identities, whose fingerprint changed only because the lifecycle tool indexes serde types by name (the REST wire contract is unchanged). `search` still ignores keys it does not declare, so a caller that keeps sending these fields gets ordinary search. The planner, `remem context-plan`, Context Bundle and SessionStart planning, and the published Rust exports are unchanged.
 
-## [0.7.13] - Unreleased
+## [0.7.13] - Not published (shipped in 0.7.15)
 
 ### Fixed
 
 - Keep compact timezone offsets such as `+0800` as strings when updating `session_labels.timezone`.
 - Record hook command failures in the local remem log so a missing terminal error can be diagnosed.
 
-## [0.7.12] - Unreleased
+## [0.7.12] - Not published (shipped in 0.7.15)
 
 ### Changed
 
@@ -85,7 +85,7 @@
 
 - Drop the `.cargo/audit.toml` ignores for RUSTSEC-2026-0189 and RUSTSEC-2026-0462. rmcp 3.10 is past both patched versions (1.4.0 and 3.9.0), so `cargo audit` no longer needs them. They never applied to remem, which compiles neither the Streamable HTTP server nor client.
 
-## [0.7.11] - Unreleased
+## [0.7.11] - 2026-11-19
 
 ### Security
 
@@ -96,61 +96,61 @@
 
 - Some SQLite error messages change wording with the new SQLite. For example, a failed `remem import backup` now reports `SQL logic error` where earlier versions reported `SQL error or missing database`.
 
-## [0.7.10] - Unreleased
+## [0.7.10] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - `remem import backup` now imports the encrypted copy that `remem admin backup` writes for an encrypted store, as long as the importing store holds the same key. Before, the import failed with `backup is not supported with encrypted databases`, so the backup round trip did not work on a default install, which is encrypted. The import still copies the source into an in-memory snapshot. It now keys that snapshot with the key that unlocked the source, which SQLCipher requires for the page copy. The snapshot is kept in memory unencrypted, as it already was for plaintext sources, and nothing new is written to disk. Plaintext backups keep working with or without a configured key, and a backup encrypted with a different key still fails (#1135).
 
-## [0.7.9] - Unreleased
+## [0.7.9] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - `remem doctor truth` now diagnoses the same memories the CurrentTruth projection admits. Its lifecycle, supersedes and reference checks used to filter by the raw `memories.project` and `topic_key`, which drifted from the projection after 0.6.75 (#1019). They now follow the project's active aliases, repo owner and target routing, the owner-NULL fallback and the non-global guard, so a rerouted memory is reported under its owner, an aliased project's rows are counted, and global rows stay out. `--subject` takes a memory topic key again: it selects the memory truths whose member claims carry that key, and a full `state:` subject key keeps working. Since 0.6.75 a topic key matched no memory truth, because every non-global memory has an explicit owner on a migrated store, while the lifecycle counts still matched it (#1136, refs #933).
 
-## [0.7.8] - Unreleased
+## [0.7.8] - Not published (shipped in 0.7.11)
 
 ### Testing
 
 - Unit tests that write `HOME` now all take the shared runtime-config test lock. The install tests' `ScopedHome` guard took its own lock, so a parallel `cargo test` run could switch `HOME` mid-test. `install::tests::repair_hooks_warns_for_desktop_mcp_drift` then read a different home than the one it had seeded, and the SessionStart hook-warning tests could lose their home the same way. The SessionStart tests' `ScopedClaudeHome` guard now takes the lock as well. Test-only; no runtime change (#1142).
 
-## [0.7.7] - Unreleased
+## [0.7.7] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - SessionStart no longer drops a semantic slot's verified CurrentTruth winner from Core when an active policy suppression hides the slot's current-pointer row. Preselection used to keep only the pointer row of each semantic slot, so hiding a newer, lower-trust pointer also hid the older verified row that CurrentTruth selects. While a slot's pointer is suppressed, the slot's newest other visible row now stands in for it in SessionStart preselection, so CurrentTruth still loads the slot and the verified row stays in Core. The suppressed row stays hidden, and older rows of the slot stay out as before. The experimental MCP `context_bundle` tool gets the same fix (#1139, refs #933).
 
-## [0.7.6] - Unreleased
+## [0.7.6] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - `remem install --target claude` registers the `PreToolUse(Bash)` `rules eval` hook only when `rule_compilation.enabled` is true, which is not the default. With compilation off, the hook could only return "allow" but still started a remem process on every Bash call. `remem install --target claude --repair` removes it while compilation is off and adds it back once it is enabled; until then SessionStart and `remem doctor` report the hook as missing. Third-party `PreToolUse` hooks are kept.
 
-## [0.7.5] - Unreleased
+## [0.7.5] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - SessionStart no longer drops its whole Core section when an active policy suppression hides the memory that would win a CurrentTruth slot. The live CurrentTruth loader now treats memory, topic-key, entity and pattern suppressions as not visible before winner selection, so a visible rival in the same slot wins and the other Core claims still render. The experimental MCP `context_bundle` tool no longer returns a blocked bundle in this case. A suppressed memory keeps its replacement links, so it cannot bring back a row it replaced, but it no longer turns its slot into an unresolved conflict, and its id no longer appears in the bundle audit when the slot abstains. Real winner-materialization failures still fail closed, and `remem doctor truth` is unchanged. Affected since 0.6.75 (#1130, refs #933).
 
-## [0.7.4] - Unreleased
+## [0.7.4] - Not published (shipped in 0.7.11)
 
 ### Security
 
 - Update locked dependencies within their existing semver ranges to clear 14 RustSec advisories reported by `cargo audit`: quinn-proto 0.11.19, quinn-udp 0.5.16, rustls 0.23.46, rustls-webpki 0.103.17 and webpki-roots 1.0.12. Three advisories remain and need major upgrades: libsqlite3-sys through rusqlite 0.32 (RUSTSEC-2026-0459) and rmcp 0.15 (RUSTSEC-2026-0189, RUSTSEC-2026-0462).
 
-## [0.7.3] - Unreleased
+## [0.7.3] - Not published (shipped in 0.7.11)
 
 ### Changed
 
 - Session label `MMDD` now uses the machine's local timezone instead of a hardcoded Asia/Shanghai offset. Pin it with `session_labels.timezone` or `REMEM_SESSION_LABEL_TIMEZONE` (`local`, `UTC`, or a fixed offset such as `+08:00`). The Remem app date filter uses the browser's local calendar day. Stored labels are unchanged.
 
-## [0.7.2] - Unreleased
+## [0.7.2] - Not published (shipped in 0.7.11)
 
 ### Fixed
 
 - `remem doctor` no longer clones the whole store when every migration is already applied, and runs the Schema dry-run on its own connection so later checks stop reporting a false `database disk image is malformed` (#1117, #1118).
 
-## [0.7.1] - Unreleased
+## [0.7.1] - Not published (shipped in 0.7.11)
 
 ### Performance
 
