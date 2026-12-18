@@ -8,7 +8,7 @@ jobs:
   windows_runtime_regressions:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@1.97.0
       - uses: Swatinem/rust-cache@v2
       - name: Verify Windows worker liveness and heartbeat retirement
@@ -18,7 +18,7 @@ jobs:
   runtime_checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - name: Install Python CI dependencies
@@ -62,7 +62,7 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v6.0.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 22
       - name: Install and test DSH lifecycle against current remem
@@ -95,7 +95,7 @@ jobs:
   benchmark_evidence:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
       - name: Install Python CI dependencies
@@ -149,7 +149,7 @@ jobs:
           grep -q "capacity.degradation.fused.recall_at_k_loss increased" /tmp/remem-eval-gates-capacity-regression.log
       - name: Upload eval gate artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: remem-eval-gates
           path: |
@@ -163,7 +163,7 @@ jobs:
   windows_local_embedding_security:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6.0.2
+      - uses: actions/checkout@v7.0.1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Check Windows local embedding integration
