@@ -6,6 +6,7 @@ use std::path::Path;
 use super::super::invocation::ContextInvocation;
 use super::super::policy::{ContextPolicy, SectionKind};
 use super::super::render::RENDER_CONTRACT_VERSION;
+use super::super::render_inputs::SectionRows;
 use super::super::types::ContextRequest;
 
 const SUMMARY_VERSION_SCAN_LIMIT: i64 = 200;
@@ -14,18 +15,18 @@ const COMMIT_VERSION_SCAN_LIMIT: i64 = 200;
 const FACT_VERSION_SCAN_LIMIT: i64 = 500;
 const DATA_VERSION_HINT_SCHEMA: &str = "v3";
 
-pub(in crate::context) fn compute_data_version_hint(
+pub(in crate::context) fn compute_data_version_hint<'a>(
     conn: &rusqlite::Connection,
     request: &ContextRequest,
     invocation: &ContextInvocation,
     policy: &ContextPolicy,
+    rows: impl FnOnce() -> &'a SectionRows,
 ) -> Result<String> {
     let mut version = DataVersionHintBuilder::new();
     version.push("version", DATA_VERSION_HINT_SCHEMA);
     version.push("project", &request.project);
     version.push("cwd", &request.cwd);
     version.push("branch", request.current_branch.as_deref().unwrap_or(""));
-    version.push("session", request.session_id.as_deref().unwrap_or(""));
     version.push("source", request.hook_source.as_deref().unwrap_or(""));
     version.push("host", request.host.as_env_value());
     version.push("colors", if request.use_colors { "1" } else { "0" });
@@ -44,6 +45,12 @@ pub(in crate::context) fn compute_data_version_hint(
 
     let now = chrono::Utc::now().timestamp();
     version.push("day_bucket", &(now / 86_400).to_string());
+    #[cfg(unix)]
+    let prefix = version.hasher.clone().finalize().into();
+    #[cfg(unix)]
+    if let Some(hasher) = super::super::warm::version(prefix) {
+        return Ok(DataVersionHintBuilder { hasher }.finish(request));
+    }
     version.push(
         "hybrid_substrate",
         &super::hybrid_substrate_hint::compute_hybrid_substrate_fingerprint(
@@ -55,15 +62,18 @@ pub(in crate::context) fn compute_data_version_hint(
     push_memory_signal(conn, request, now, policy, &mut version)?;
     push_memory_state_key_signal(conn, &request.project, &mut version)?;
     push_memory_fact_signal(conn, &request.project, &mut version)?;
-    push_lesson_signal(conn, request, policy, now, &mut version)?;
-    push_preference_signal(conn, &request.project, policy, &mut version)?;
+    let rows = rows();
+    push_lesson_signal(rows, policy, now, &mut version)?;
+    push_preference_signal(rows, &mut version)?;
     push_session_signal(conn, &request.project, &mut version)?;
     push_workstream_signal(conn, &request.project, policy, &mut version)?;
 
-    Ok(version.finish())
+    #[cfg(unix)]
+    super::super::warm::remember_version(prefix, &version.hasher);
+    Ok(version.finish(request))
 }
 
-fn claude_md_fingerprint(cwd: &str) -> Result<String> {
+pub(in crate::context) fn claude_md_fingerprint(cwd: &str) -> Result<String> {
     let path = Path::new(cwd).join("CLAUDE.md");
     match std::fs::read(&path) {
         Ok(bytes) => Ok(super::sha256_hex_bytes(&bytes)),
@@ -365,19 +375,18 @@ fn push_memory_fact_signal(
 }
 
 fn push_lesson_signal(
-    conn: &rusqlite::Connection,
-    request: &ContextRequest,
+    rows: &SectionRows,
     policy: &ContextPolicy,
     now: i64,
     version: &mut DataVersionHintBuilder,
 ) -> Result<()> {
-    let lessons = crate::memory::lesson::list_lessons_for_context(
-        conn,
-        &request.project,
-        request.current_branch.as_deref(),
-        policy.section_item_limit(SectionKind::Lessons, policy.limits.lesson_limit) as i64,
-    )?;
-    for lesson in &lessons {
+    let lessons = rows
+        .lessons
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    let limit = policy.lesson_hint_limit();
+    let lessons = &lessons[..limit.min(lessons.len())];
+    for lesson in lessons {
         push_memory(version, "lesson", &lesson.memory);
         version.push_row(
             "lesson_meta",
@@ -401,18 +410,12 @@ fn push_lesson_signal(
     Ok(())
 }
 
-fn push_preference_signal(
-    conn: &rusqlite::Connection,
-    project: &str,
-    policy: &ContextPolicy,
-    version: &mut DataVersionHintBuilder,
-) -> Result<()> {
-    let project_preferences = crate::memory::preference::query_project_preferences(
-        conn,
-        project,
-        policy.limits.preference_project_limit,
-    )?;
-    for memory in &project_preferences {
+fn push_preference_signal(rows: &SectionRows, version: &mut DataVersionHintBuilder) -> Result<()> {
+    let (project_preferences, global_preferences) = rows
+        .preferences
+        .as_ref()
+        .map_err(|e| anyhow::anyhow!("{e:#}"))?;
+    for memory in project_preferences {
         push_memory(version, "preference_project", memory);
     }
     version.push(
@@ -420,11 +423,7 @@ fn push_preference_signal(
         &project_preferences.len().to_string(),
     );
 
-    let global_preferences = crate::memory::preference::query_global_preferences(
-        conn,
-        policy.limits.preference_global_limit,
-    )?;
-    for memory in &global_preferences {
+    for memory in global_preferences {
         push_memory(version, "preference_global", memory);
     }
     version.push(
@@ -439,10 +438,11 @@ fn push_session_signal(
     project: &str,
     version: &mut DataVersionHintBuilder,
 ) -> Result<()> {
-    let mut stmt = conn.prepare(
+    let candidates = crate::project_alias::project_candidate_ids_sql("session_summaries", "?1");
+    let mut stmt = conn.prepare(&format!(
         "SELECT id, created_at_epoch, request, completed
-         FROM session_summaries
-         WHERE request IS NOT NULL AND request != ''
+         FROM session_summaries NOT INDEXED
+         WHERE id IN ({candidates}) AND request IS NOT NULL AND request != ''
            AND COALESCE(poisoning_status, 'legacy_unscanned') != 'quarantined'
            AND (session_row_id IS NULL
                 OR request NOT LIKE 'Captured event range %..%'
@@ -451,11 +451,11 @@ fn push_session_signal(
                 OR COALESCE(next_steps, '') != ''
                 OR COALESCE(preferences, '') != '')
            AND ((owner_scope = 'repo' AND owner_key = ?1)
-                OR (owner_scope = 'repo' AND target_project = ?1)
-                OR (owner_scope IS NULL AND project = ?1))
+                OR (+owner_scope = 'repo' AND target_project = ?1)
+                OR (+owner_scope IS NULL AND project = ?1))
          ORDER BY created_at_epoch DESC
          LIMIT ?2",
-    )?;
+    ))?;
     let rows = stmt.query_map(
         rusqlite::params![project, SUMMARY_VERSION_SCAN_LIMIT],
         |row| {
@@ -591,8 +591,8 @@ fn memory_window_sql(
                 m.status, m.branch, m.scope, m.source_project, m.target_project,
                 m.owner_scope, m.owner_key, m.context_class, m.expires_at_epoch,
                 m.valid_from_epoch, m.valid_to_epoch, m.state_key_id, m.search_context
-         FROM memories m
-         WHERE m.status = 'active'
+         FROM memories m NOT INDEXED
+         WHERE m.id IN ({candidates}) AND m.status = 'active'
            AND (m.expires_at_epoch IS NULL OR m.expires_at_epoch > ?2)
            AND (m.state_key_id IS NULL OR NOT EXISTS (
                 SELECT 1 FROM memory_state_keys sk
@@ -602,15 +602,16 @@ fn memory_window_sql(
            ))
            AND (?3 IS NULL OR m.branch = ?3 OR m.branch IS NULL)
            AND ((m.owner_scope = 'repo' AND m.owner_key = ?1)
-                OR (m.owner_scope = 'repo' AND m.target_project = ?1)
-                OR (m.owner_scope IS NULL AND m.project = ?1
+                OR (+m.owner_scope = 'repo' AND m.target_project = ?1)
+                OR (+m.owner_scope IS NULL AND m.project = ?1
                     AND COALESCE(m.scope, 'project') != 'global'))
            {type_filter}
            {}
          ORDER BY m.updated_at_epoch DESC, m.id DESC
          LIMIT ?{}",
         search_filter.unwrap_or(""),
-        limit_param_index
+        limit_param_index,
+        candidates = crate::project_alias::project_candidate_ids_sql("memories", "?1"),
     )
 }
 
@@ -722,7 +723,9 @@ impl DataVersionHintBuilder {
         self.push("row_end", label);
     }
 
-    fn finish(self) -> String {
+    fn finish(mut self, request: &ContextRequest) -> String {
+        // The database signals are shared, the final fingerprint is per session.
+        self.push("session", request.session_id.as_deref().unwrap_or(""));
         format!("{DATA_VERSION_HINT_SCHEMA}:{:x}", self.hasher.finalize())
     }
 }

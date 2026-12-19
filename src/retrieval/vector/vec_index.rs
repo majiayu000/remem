@@ -68,7 +68,7 @@ fn create_vec_table(conn: &Connection, profile: EmbeddingProfile<'_>) -> Result<
 /// Advance one bounded batch per source profile. Legacy mirrors never enter
 /// v2 readiness; retiring them changes no authoritative embedding rows.
 pub(crate) fn ensure_vec_index(conn: &Connection) -> Result<()> {
-    if !vec_extension_loaded(conn) {
+    if !vec_extension_loaded(conn) || super::super::embedding::provider_configured_off() {
         return Ok(());
     }
     ensure_state_table(conn)?;
@@ -320,17 +320,38 @@ pub(super) fn knn_candidates_scoped(
         &profile.model,
         &dimensions,
     ]);
-    // vec0 consumes rowid IN as a KNN prefilter. Outer JOIN/EXISTS predicates
-    // would discard already-chosen neighbors and let foreign scopes starve it.
-    let sql = format!(
-        "SELECT memory_id, distance FROM {}
-         WHERE embedding MATCH ?{} AND k = ?{}
-           AND memory_id IN ({}) ORDER BY distance",
-        vec_table_name(profile),
-        count + 1,
-        count + 2,
-        scope.eligible_ids_sql(count + 3, count + 4)
-    );
+    let fits = scope.project_fits_window(conn, candidate_limit)?;
+    let sql = if fits {
+        // vec0 still walks mirror chunks for a sparse rowid set. Drive the
+        // source lookups by project and use the same native cosine kernel.
+        // A zero norm yields NULL, equivalent to the exact scan's distance 1.
+        // Ordering before LIMIT also handles a concurrent increase in scope.
+        format!(
+            "SELECT e.memory_id,
+                    COALESCE(vec_distance_cosine(e.embedding, ?{}), 1.0) AS distance
+             FROM memories m NOT INDEXED
+             CROSS JOIN memory_embeddings e ON e.memory_id = m.id
+             WHERE e.model = ?{} AND e.dimensions = ?{} AND {}
+             ORDER BY distance, e.memory_id LIMIT ?{}",
+            count + 1,
+            count + 3,
+            count + 4,
+            scope.predicate(),
+            count + 2,
+        )
+    } else {
+        // vec0 consumes rowid IN as a KNN prefilter. Outer JOIN/EXISTS predicates
+        // would discard already-chosen neighbors and let foreign scopes starve it.
+        format!(
+            "SELECT memory_id, distance FROM {}
+             WHERE embedding MATCH ?{} AND k = ?{}
+               AND memory_id IN ({}) ORDER BY distance",
+            vec_table_name(profile),
+            count + 1,
+            count + 2,
+            scope.eligible_ids_sql(count + 3, count + 4)
+        )
+    };
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(values.as_slice(), |row| {
         Ok(VectorHit {

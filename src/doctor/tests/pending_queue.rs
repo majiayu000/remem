@@ -4,6 +4,7 @@ use crate::db;
 use crate::db::test_support::ScopedTestDataDir;
 
 use super::super::database::check_pending_queue;
+use super::super::types::DoctorStats;
 
 #[test]
 fn check_pending_queue_reports_expired_legacy_pending_as_replay_required() -> anyhow::Result<()> {
@@ -27,7 +28,7 @@ fn check_pending_queue_reports_expired_legacy_pending_as_replay_required() -> an
         params![pending_id, chrono::Utc::now().timestamp() - 1],
     )?;
 
-    let check = check_pending_queue(Some(&conn));
+    let check = check_pending_queue(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(
@@ -87,7 +88,7 @@ fn check_pending_queue_reports_ready_legacy_pending_as_replay_required() -> anyh
     )
     .expect("pending row insert should succeed");
 
-    let check = check_pending_queue(Some(&conn));
+    let check = check_pending_queue(Some(&DoctorStats::read(&conn)));
 
     assert_eq!(check.icon(), "WARN");
     assert!(

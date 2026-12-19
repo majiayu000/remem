@@ -45,6 +45,10 @@ fn query_local_fts_channel(
     excluded_types: &[&str],
     limit: i64,
 ) -> Result<Vec<WeightedRankedHit>> {
+    #[cfg(unix)]
+    if let Some(hits) = super::warm::fts_hits(query, excluded_types, limit) {
+        return Ok(hits);
+    }
     let expanded = crate::retrieval::query_expand::expand_query(query);
     let long_tokens = expanded
         .iter()
@@ -86,7 +90,10 @@ fn query_local_fts_channel(
         Ok((row.get::<_, i64>(0)?, row.get::<_, f64>(1)?))
     })?;
     let hits = crate::db::query::collect_rows(rows)?;
-    Ok(fts_ranked_hits(&hits))
+    let hits = fts_ranked_hits(&hits);
+    #[cfg(unix)]
+    super::warm::remember_fts_hits(query, excluded_types, limit, &hits);
+    Ok(hits)
 }
 
 fn query_local_entity_channel(
@@ -207,7 +214,7 @@ fn query_local_entity_ids(
         "SELECT me.memory_id, COUNT(DISTINCT me.entity_id) AS shared_count
          FROM memory_entities me
          JOIN entities e ON e.id = me.entity_id
-         JOIN memories m ON m.id = me.memory_id
+         JOIN memories m NOT INDEXED ON m.id = me.memory_id
          WHERE {}
          GROUP BY me.memory_id
          ORDER BY shared_count DESC, m.updated_at_epoch DESC, me.memory_id DESC
@@ -341,7 +348,7 @@ fn query_local_vector_channel(
         &mut params,
     )?;
     let scope =
-        crate::retrieval::vector::VectorSearchScope::from_memory_predicates(conditions, params);
+        crate::retrieval::vector::VectorSearchScope::from_indexed_project(conditions, params);
     let outcome = crate::retrieval::vector::vector_search_embedding_with_scope(
         conn,
         &query_embedding,
@@ -420,7 +427,8 @@ fn push_context_memory_filters(
     conditions: &mut Vec<String>,
     params: &mut Vec<Box<dyn rusqlite::types::ToSql>>,
 ) -> Result<()> {
-    let status_col = qualify(alias, "status");
+    // The project lookup is more selective than the global status index.
+    let status_col = format!("+{}", qualify(alias, "status"));
     let expires_col = qualify(alias, "expires_at_epoch");
     conditions.push(crate::memory::memory_current_filter_sql(
         &status_col,

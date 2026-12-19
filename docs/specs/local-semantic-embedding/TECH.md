@@ -83,6 +83,14 @@ applies those predicates and same-profile source membership through vec0's
 selection. An outer JOIN filter after `k` is not equivalent and is forbidden.
 No caller-facing arbitrary-SQL option is introduced.
 
+For a ready profile, when the indexed context scope fits entirely within
+the candidate window, the executor can score authoritative source rows with
+sqlite-vec's scalar cosine function. It rechecks the complete predicate and
+profile before ordering by distance and ID. The size probe only chooses a
+plan. Larger scopes continue to use prefiltered vec0. Both ordinary opens
+and `open_db_no_migrate` advance mirror backfill. Hook opens and heartbeat
+retirement skip vector maintenance.
+
 When the profile index is unavailable or rebuilding, the same scope executes
 against authoritative embeddings as a streaming exact cosine scan. A bounded
 top-k heap retains only nearest results; time scales with eligible embeddings,

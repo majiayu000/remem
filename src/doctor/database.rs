@@ -1,4 +1,4 @@
-use super::types::{Check, Status};
+use super::types::{Check, DoctorStats, Status};
 use crate::db;
 use crate::doctor::health_action::{
     queue_actions, queue_actions_with_replay, render_inline_hints, worker_once_fallback_detail,
@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension};
 mod disk;
 pub(super) use disk::check_disk_space;
 
-pub(super) fn check_database(conn: Option<&Connection>, open_error: Option<&str>) -> Check {
+pub(super) fn check_database(report: Option<&DoctorStats<'_>>, open_error: Option<&str>) -> Check {
     let db_path = match db::try_db_path() {
         Ok(path) => path,
         Err(error) => return Check::new("Database", Status::Fail, error.to_string()),
@@ -24,7 +24,7 @@ pub(super) fn check_database(conn: Option<&Connection>, open_error: Option<&str>
     let size = std::fs::metadata(&db_path)
         .map(|meta| meta.len())
         .unwrap_or(0);
-    let Some(conn) = conn else {
+    let Some(report) = report else {
         return Check::new(
             "Database",
             Status::Fail,
@@ -36,7 +36,7 @@ pub(super) fn check_database(conn: Option<&Connection>, open_error: Option<&str>
         );
     };
 
-    match db::query_system_stats(conn) {
+    match report.system.as_ref() {
         Ok(stats) => Check::new(
             "Database",
             Status::Ok,
@@ -55,12 +55,12 @@ pub(super) fn check_database(conn: Option<&Connection>, open_error: Option<&str>
     }
 }
 
-pub(super) fn check_pending_queue(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_pending_queue(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Pending queue", Status::Warn, "cannot open database");
     };
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -136,7 +136,7 @@ pub(super) fn check_pending_queue(conn: Option<&Connection>) -> Check {
     let detail = format!("{detail}{replay_detail}{lifecycle_detail}");
 
     let legacy_pending_replay_candidates =
-        match db::pending::admin::count_legacy_migration_candidates(conn, None, i64::MAX) {
+        match db::pending::admin::count_legacy_migration_candidates(report.conn, None, i64::MAX) {
             Ok(count) => count as i64,
             Err(err) => {
                 return Check::new(
@@ -203,12 +203,12 @@ pub(super) fn check_pending_queue(conn: Option<&Connection>) -> Check {
     }
 }
 
-pub(super) fn check_raw_archive_ingest(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_raw_archive_ingest(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Raw archive ingest", Status::Warn, "cannot open database");
     };
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -231,25 +231,25 @@ pub(super) fn check_raw_archive_ingest(conn: Option<&Connection>) -> Check {
         "{} failure(s), parse_errors={}, insert_errors={}",
         stats.raw_ingest_failures, stats.raw_ingest_parse_errors, stats.raw_ingest_insert_errors
     );
-    if let Some(kind) = stats.latest_raw_ingest_failure_kind {
+    if let Some(kind) = stats.latest_raw_ingest_failure_kind.as_deref() {
         detail.push_str(&format!("; latest={kind}"));
     }
-    if let Some(path) = stats.latest_raw_ingest_failure_path {
+    if let Some(path) = stats.latest_raw_ingest_failure_path.as_deref() {
         detail.push_str(&format!(" path={path}"));
     }
-    if let Some(message) = stats.latest_raw_ingest_failure_message {
-        detail.push_str(&format!(" ({})", crate::db::truncate_str(&message, 160)));
+    if let Some(message) = stats.latest_raw_ingest_failure_message.as_deref() {
+        detail.push_str(&format!(" ({})", crate::db::truncate_str(message, 160)));
     }
 
     Check::new("Raw archive ingest", Status::Warn, detail)
 }
 
-pub(super) fn check_capture_drops(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_capture_drops(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Capture drops", Status::Warn, "cannot open database");
     };
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -281,11 +281,11 @@ pub(super) fn check_capture_drops(conn: Option<&Connection>) -> Check {
             stats.unrecovered_capture_spills
         ));
     }
-    if let Some(reason) = stats.latest_capture_drop_reason {
+    if let Some(reason) = stats.latest_capture_drop_reason.as_deref() {
         detail.push_str(&format!(", latest reason={reason}"));
     }
-    if let Some(drop_detail) = stats.latest_capture_drop_detail {
-        detail.push_str(&format!(", detail={}", db::truncate_str(&drop_detail, 160)));
+    if let Some(drop_detail) = stats.latest_capture_drop_detail.as_deref() {
+        detail.push_str(&format!(", detail={}", db::truncate_str(drop_detail, 160)));
     }
 
     Check::new("Capture drops", Status::Warn, detail)
@@ -361,16 +361,17 @@ pub(super) fn check_memory_usage_feedback(conn: Option<&Connection>) -> Check {
     }
 }
 
-pub(super) fn check_declared_empty_surfaces(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_declared_empty_surfaces(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new(
             "Declared-empty surfaces",
             Status::Warn,
             "cannot open database",
         );
     };
+    let conn = report.conn;
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -437,12 +438,13 @@ pub(super) fn check_declared_empty_surfaces(conn: Option<&Connection>) -> Check 
 
 pub(super) use super::legacy_surfaces::check_legacy_surfaces;
 
-pub(super) fn check_promotion_funnel(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_promotion_funnel(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Promotion funnel", Status::Warn, "cannot open database");
     };
+    let conn = report.conn;
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -489,9 +491,30 @@ pub(super) fn check_promotion_funnel(conn: Option<&Connection>) -> Check {
                 "{detail}; candidates are all pending review, so promotion is review-gated: {action_hint}"
             ),
         )
+    } else if promotion_has_stalled(stats) {
+        let blocker = crate::doctor::promotion_funnel::top_block_reason_detail(conn);
+        let action_hint = pending_review_action_hint(conn);
+        Check::new(
+            "Promotion funnel",
+            Status::Warn,
+            format!(
+                "{detail}; promotion has stalled: under {STALLED_PROMOTION_PERCENT}% of candidates reached memory{blocker}: {action_hint}"
+            ),
+        )
     } else {
         Check::new("Promotion funnel", Status::Ok, detail)
     }
+}
+
+/// A few manual approvals must not hide a pipeline that promotes nothing on its
+/// own, so judge the share of candidates rather than an exact zero.
+const STALLED_PROMOTION_MIN_CANDIDATES: i64 = 100;
+const STALLED_PROMOTION_PERCENT: i64 = 1;
+
+fn promotion_has_stalled(stats: &db::SystemStats) -> bool {
+    stats.total_memory_candidates >= STALLED_PROMOTION_MIN_CANDIDATES
+        && stats.promoted_memory_candidates * 100
+            < stats.total_memory_candidates * STALLED_PROMOTION_PERCENT
 }
 
 fn pending_review_action_hint(conn: &Connection) -> String {
@@ -541,10 +564,11 @@ fn shell_quote(value: &str) -> String {
     }
 }
 
-pub(super) fn check_temporal_facts(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_temporal_facts(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Temporal facts", Status::Warn, "cannot open database");
     };
+    let conn = report.conn;
 
     let stats = match db::query_memory_facts_stats(conn) {
         Ok(stats) => stats,
@@ -577,7 +601,9 @@ pub(super) fn check_temporal_facts(conn: Option<&Connection>) -> Check {
         );
     }
 
-    let review_gated_candidates = db::query_system_stats(conn)
+    let review_gated_candidates = report
+        .system
+        .as_ref()
         .ok()
         .and_then(|stats| {
             (stats.total_memory_candidates > 0
@@ -650,12 +676,12 @@ fn active_memory_count(conn: &Connection) -> Result<i64, rusqlite::Error> {
     )
 }
 
-pub(super) fn check_worker_daemon(conn: Option<&Connection>) -> Check {
-    let Some(conn) = conn else {
+pub(super) fn check_worker_daemon(report: Option<&DoctorStats<'_>>) -> Check {
+    let Some(report) = report else {
         return Check::new("Worker daemon", Status::Warn, "cannot open database");
     };
 
-    let stats = match db::query_system_stats(conn) {
+    let stats = match report.system.as_ref() {
         Ok(stats) => stats,
         Err(err) => {
             return Check::new(
@@ -668,7 +694,7 @@ pub(super) fn check_worker_daemon(conn: Option<&Connection>) -> Check {
 
     match (
         stats.worker_daemon_healthy,
-        stats.worker_heartbeat_owner,
+        stats.worker_heartbeat_owner.as_deref(),
         stats.worker_heartbeat_age_secs,
     ) {
         (true, Some(owner), Some(age_secs)) => Check::new(

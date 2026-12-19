@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,11 @@ pub(super) struct SummaryHookSpillRecord {
     #[serde(default)]
     pub(super) git_evidence: Vec<crate::git_util::GitCommitEvidence>,
     db_error: String,
-    created_at_epoch: i64,
+    pub(super) created_at_epoch: i64,
+    #[serde(default)]
+    pub(super) created_at_nanos: Option<i64>,
+    #[serde(default)]
+    retry: crate::spill_queue::SpillRetry,
 }
 
 pub(super) fn spill_summary_hook_payload(
@@ -37,6 +41,7 @@ pub(super) fn spill_summary_hook_payload_with_git_evidence(
     db_error: &anyhow::Error,
 ) -> Result<PathBuf> {
     let path = try_summary_spill_path()?;
+    let now = chrono::Utc::now();
     let record = SummaryHookSpillRecord {
         version: 2,
         input: summary_spill_input(input, resolved_cwd, profile)?,
@@ -55,7 +60,9 @@ pub(super) fn spill_summary_hook_payload_with_git_evidence(
             1000,
         )
         .to_string(),
-        created_at_epoch: chrono::Utc::now().timestamp(),
+        created_at_epoch: now.timestamp(),
+        created_at_nanos: now.timestamp_nanos_opt(),
+        retry: Default::default(),
     };
     append_record_to_spill(&path, &record)?;
     Ok(path)
@@ -73,39 +80,14 @@ pub(super) fn replay_spilled_summary_hook_payloads(
     else {
         return Ok(0);
     };
-    let contents = match std::fs::read_to_string(claim.path()) {
-        Ok(contents) => contents,
-        Err(error) => {
-            claim.restore()?;
-            return Err(error).with_context(|| format!("read {}", claim.path().display()));
-        }
-    };
-    let mut replayed = 0;
-    let result = (|| -> Result<()> {
-        for line in contents.lines().filter(|line| !line.trim().is_empty()) {
-            match crate::db::spill_crypto::decode_json_line::<SummaryHookSpillRecord>(line) {
-                Ok(record) => match replay(conn, &record) {
-                    Ok(()) => replayed += 1,
-                    Err(error) => append_failed_record(claim.failed_path(), &record, &error)?,
-                },
-                Err(error) => {
-                    claim.dead_letter_line(line.as_bytes())?;
-                    crate::log::error(
-                        "summarize",
-                        &format!(
-                            "summary hook spill poison dead-lettered at {}: {error}",
-                            claim.dead_letter_path().display()
-                        ),
-                    );
-                }
-            }
-        }
-        claim.finish()
-    })();
-    if let Err(error) = result {
-        claim.restore()?;
-        return Err(error);
-    }
+    let batch = claim.read_batch()?;
+    let replayed = claim.replay_batch(
+        &batch,
+        chrono::Utc::now().timestamp(),
+        crate::db::spill_crypto::decode_json_line::<SummaryHookSpillRecord>,
+        |record| &mut record.retry,
+        |record| replay(conn, record).map(|()| true),
+    )?;
     if replayed > 0 {
         crate::log::info(
             "summarize",
@@ -148,19 +130,6 @@ fn summary_spill_input(
 fn append_record_to_spill(path: &Path, record: &SummaryHookSpillRecord) -> Result<()> {
     let line = crate::db::spill_crypto::encode_json_line(record)?;
     crate::spill_queue::SpillQueue::new(path.to_path_buf())?.append_line(line.as_bytes())
-}
-
-fn append_failed_record(
-    path: &Path,
-    record: &SummaryHookSpillRecord,
-    error: &anyhow::Error,
-) -> Result<()> {
-    append_record_to_spill(path, record)?;
-    crate::log::warn(
-        "summarize",
-        &format!("summary hook spill replay failed: {error}"),
-    );
-    Ok(())
 }
 
 #[cfg(test)]

@@ -281,7 +281,7 @@ pub(in crate::context) fn query_owner_included_memories_by_ids(
         &mut params,
     )?;
     let sql = format!(
-        "SELECT {} FROM memories WHERE {}",
+        "SELECT {} FROM memories NOT INDEXED WHERE {}",
         memory::MEMORY_COLS,
         conditions.join(" AND ")
     );

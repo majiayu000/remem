@@ -10,19 +10,31 @@ use super::{
 pub(crate) fn resolve_embedding_config() -> Result<EmbeddingConfig> {
     #[cfg(test)]
     let _test_env_guard = lock_test_env();
+    read_embedding_config()
+}
+
+fn read_embedding_config() -> Result<EmbeddingConfig> {
     let mut config = config_from_file()?.unwrap_or_default();
     apply_env_overrides(&mut config)?;
     // Hook processes cap the network deadline (GH-952): a slow provider must
     // degrade through the fallback chain inside the host's hook budget, never
     // hang SessionStart behind the full API timeout.
-    if crate::hook_runtime::hook_runtime_mode() {
+    if crate::runtime_config::hook_runtime_mode() {
         cap_hook_timeout(
             &mut config,
-            crate::hook_runtime::hook_embedding_timeout_secs()?,
+            crate::runtime_config::hook_embedding_timeout_secs()?,
         );
     }
     validate_config(&config)?;
     Ok(config)
+}
+
+// Only an explicit opt-out permits skipping index work or retaining a
+// vector-free result. Unavailable providers can become usable again.
+pub(crate) fn provider_configured_off() -> bool {
+    // DB opens also run on worker threads. Their parent test fixture already
+    // owns the environment lock and waits for those workers to finish.
+    read_embedding_config().is_ok_and(|config| config.provider == EmbeddingProvider::Off)
 }
 
 fn cap_hook_timeout(config: &mut EmbeddingConfig, cap_secs: u64) {

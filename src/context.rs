@@ -15,7 +15,9 @@ mod host;
 mod hybrid_context;
 mod implicit_query;
 mod injection_gate;
-pub(crate) use injection_gate::context_fingerprint as context_output_fingerprint;
+pub(crate) use injection_gate::{
+    context_fingerprint as context_output_fingerprint, retention_cutoff_epoch,
+};
 mod invocation;
 mod memory_selection;
 mod memory_traits;
@@ -34,6 +36,8 @@ mod render_inputs;
 mod sections;
 mod style;
 mod summary_query;
+#[cfg(unix)]
+pub(crate) mod warm;
 
 use std::ffi::OsString;
 
@@ -49,6 +53,7 @@ pub(crate) use bundle_candidates::{
 pub(crate) use hybrid_context::{
     query_hybrid_context_memories_with_rank_signal_mode, InjectionRankSignalMode,
 };
+pub(crate) use invocation::ContextCliOptions;
 pub(crate) use policy::ContextLimits;
 pub(crate) use prompt_submit::prompt_submit_additional_context;
 pub(crate) use prompt_submit::prompt_submit_additional_context_for_event;
@@ -56,6 +61,7 @@ pub(crate) use relevance::{
     build_sessionstart_relevance_plan, RelevanceCandidate, RelevanceSection,
     SessionStartRelevancePlan, SESSIONSTART_RELEVANCE_POLICY_VERSION,
 };
+pub(crate) use render::generate_cli_context;
 pub(crate) use render::governance_eval_snapshot;
 pub(crate) use render::session_start_benchmark_emission;
 pub(crate) use render::session_start_eval_snapshot;

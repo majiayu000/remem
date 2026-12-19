@@ -109,42 +109,9 @@ pub(super) async fn summarize_input(
         )
     })?;
     if enqueue == SummaryEnqueue::Spilled {
-        // Same-session replay may skip the Stop event only after a successful live capture.
         push_elapsed(&mut timings, "hook_total", total_start);
         log_summary_hook_timing("capture_spilled", &host, &timings);
         return Ok(());
-    }
-    let current_identity =
-        SummaryPayloadIdentity::from_hook(&host, &hook, &cwd, &db::project_from_cwd(&cwd));
-    if let Err(error) = time_result(&mut timings, "spill_replay", || {
-        replay_spilled_summary_hook_payloads(&conn, |conn, record| {
-            if summary_payload_identity(&record.input, record.host.as_deref())?.as_ref()
-                == Some(&current_identity)
-            {
-                crate::log::info(
-                    "summarize",
-                    &format!(
-                        "skipped spilled summary hook payload for current identity host={} project={} session={}",
-                        current_identity.host, current_identity.project, current_identity.session_id
-                    ),
-                );
-                return record_replayed_git_evidence_only(conn, record);
-            }
-            enqueue_summary_payload_with_git_evidence(
-                conn,
-                &record.input,
-                record.host.as_deref(),
-                record.profile.as_deref(),
-                SummaryPayloadOrigin::Replay,
-                Some(&record.git_evidence),
-            )
-            .map(|_| ())
-        })
-    }) {
-        crate::log::error(
-            "summarize",
-            &format!("summary hook spill replay failed; continuing with current payload: {error}"),
-        );
     }
     match time_result(&mut timings, "worker_once_spawn", || {
         spawn_worker_once_if_idle(&conn)
@@ -379,43 +346,62 @@ fn summary_payload_with_cwd(input: &str, cwd: &str, profile: Option<&str>) -> Re
     Ok(serde_json::to_string(&payload)?)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SummaryPayloadIdentity {
-    host: String,
-    session_id: String,
-    project: String,
-}
-
-impl SummaryPayloadIdentity {
-    fn from_hook(host: &str, hook: &SummarizeInput, cwd: &str, project: &str) -> Self {
-        Self {
-            host: host.to_string(),
-            session_id: hook.session_id.clone().unwrap_or_default(),
-            project: if project.trim().is_empty() {
-                db::project_from_cwd(cwd)
-            } else {
-                project.to_string()
-            },
+pub(crate) fn replay_summary_spills(conn: &rusqlite::Connection) -> Result<usize> {
+    replay_spilled_summary_hook_payloads(conn, |conn, record| {
+        // Hold the same snapshot for the precedence check and capture. A
+        // concurrent live commit makes the upgrade fail and the spill retry.
+        let tx = conn.unchecked_transaction()?;
+        if newer_live_stop_exists(&tx, record)? {
+            record_replayed_git_evidence_only(&tx, record)?;
+        } else {
+            enqueue_summary_payload_with_git_evidence(
+                &tx,
+                &record.input,
+                record.host.as_deref(),
+                record.profile.as_deref(),
+                SummaryPayloadOrigin::Replay,
+                Some(&record.git_evidence),
+            )?;
         }
-    }
+        tx.commit()?;
+        Ok(())
+    })
 }
 
-fn summary_payload_identity(
-    input: &str,
-    host: Option<&str>,
-) -> Result<Option<SummaryPayloadIdentity>> {
-    let hook: SummarizeInput = serde_json::from_str(input)?;
-    let Some(session_id) = hook.session_id.clone() else {
-        return Ok(None);
+fn newer_live_stop_exists(
+    conn: &rusqlite::Connection,
+    record: &super::spill::SummaryHookSpillRecord,
+) -> Result<bool> {
+    let hook: SummarizeInput = serde_json::from_str(&record.input)?;
+    let Some(session_id) = hook.session_id.as_deref() else {
+        return Ok(false);
     };
-    let host = resolve_hook_host(host)?;
-    let cwd = effective_cwd(&hook)?;
-    let project = db::project_from_cwd(&cwd);
-    Ok(Some(SummaryPayloadIdentity {
-        host,
-        session_id,
-        project,
-    }))
+    let host = resolve_hook_host(record.host.as_deref())?;
+    let project = db::project_from_cwd(&effective_cwd(&hook)?);
+    let project = crate::project_alias::canonical_project_path_for_write(conn, &project)?;
+    // Live event IDs contain the capture nanosecond timestamp. A replay
+    // ID starts with session_stop-spill- and cannot supersede a different
+    // spill. For records without subsecond precision, preserve ties.
+    Ok(conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM captured_events e
+            JOIN hosts h ON h.id = e.host_id
+            JOIN projects p ON p.id = e.project_id
+            WHERE h.name = ?1 AND e.session_id = ?2 AND p.project_path = ?3
+              AND e.event_type = 'session_stop' AND e.event_id GLOB 'session_stop-[0-9]*'
+              AND (e.inserted_at_epoch > ?4 OR
+                   (e.inserted_at_epoch = ?4 AND
+                    CAST(substr(e.event_id, length('session_stop-') + 1) AS INTEGER) > ?5))
+        )",
+        rusqlite::params![
+            host,
+            session_id,
+            project,
+            record.created_at_epoch,
+            record.created_at_nanos
+        ],
+        |row| row.get(0),
+    )?)
 }
 
 fn record_summary_capture_event(

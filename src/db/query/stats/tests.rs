@@ -68,6 +68,9 @@ fn setup_stats_schema(conn: &Connection) {
         );
         CREATE TABLE extraction_tasks (
             id INTEGER PRIMARY KEY,
+            task_kind TEXT NOT NULL DEFAULT 'observation',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            next_retry_epoch INTEGER,
             status TEXT NOT NULL,
             created_at_epoch INTEGER NOT NULL,
             lease_expires_epoch INTEGER,
@@ -297,7 +300,18 @@ fn query_system_stats_and_related_views_share_one_definition() {
     )
     .expect("heartbeat insert should succeed");
 
-    let system = query_system_stats(&conn).expect("system stats should load");
+    let (system, groups) =
+        super::query_system_stats_with_pending(&conn).expect("system stats should load");
+    assert_eq!(
+        groups,
+        vec![super::PendingExtractionStats {
+            task_kind: "observation".to_string(),
+            pending: 1,
+            ready: 1,
+            retrying: 0,
+            oldest_created_at_epoch: 90,
+        }]
+    );
     assert_eq!(
         system,
         SystemStats {
@@ -543,5 +557,34 @@ fn query_system_stats_defaults_replay_ranges_when_table_is_absent() -> anyhow::R
     assert_eq!(system.retryable_extraction_replay_ranges, 0);
     assert_eq!(system.active_extraction_replay_ranges, 0);
     assert_eq!(system.quarantined_extraction_replay_ranges, 0);
+    Ok(())
+}
+
+#[test]
+fn pending_extraction_separates_due_retries_without_including_other_states() -> anyhow::Result<()> {
+    let conn = Connection::open_in_memory()?;
+    setup_stats_schema(&conn);
+    conn.execute_batch(
+        "INSERT INTO extraction_tasks (task_kind, status, attempts, next_retry_epoch, created_at_epoch) VALUES
+          ('session_rollup','pending',1,100,70),
+          ('session_rollup','pending',2,101,50),
+          ('session_rollup','pending',0,NULL,80),
+          ('graph_candidate','pending',0,NULL,20),
+          ('memory_candidate','processing',0,NULL,10),
+          ('observation','failed',5,NULL,5);"
+    )?;
+    let groups = super::pending_extraction_by_kind(&conn, 100)?;
+    assert_eq!(groups.len(), 2);
+    assert_eq!(
+        groups[0],
+        super::PendingExtractionStats {
+            task_kind: "session_rollup".to_string(),
+            pending: 3,
+            ready: 2,
+            retrying: 2,
+            oldest_created_at_epoch: 50,
+        }
+    );
+    assert_eq!(groups[1].task_kind, "graph_candidate");
     Ok(())
 }

@@ -85,6 +85,7 @@ pub(super) struct CapturePipelineStatus {
     pub latest_drop_reason: Option<String>,
     pub latest_drop_detail: Option<String>,
     pub extract_todo: i64,
+    pub extract_pending_by_kind: Vec<db::PendingExtractionStats>,
     pub extract_running: i64,
     pub extract_expired: i64,
     pub extract_failed: i64,

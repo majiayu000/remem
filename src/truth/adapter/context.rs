@@ -34,8 +34,14 @@ pub(super) fn load(
     // but cannot win it, so winner materialization never requests a memory
     // its own policy filter would refuse.
     let policy_filter = crate::memory::suppression::memory_policy_filter_sql("memories");
+    // Restrict the outer scan by project, never by the seed IDs themselves.
+    // A slot's winner or invalidation evidence can be an unranked peer.
+    let candidates = crate::project_alias::project_candidate_ids_sql(
+        "memories",
+        "SELECT value FROM json_each(?2)",
+    );
     let sql = format!(
-        "WITH relevant AS (
+        "WITH relevant AS MATERIALIZED (
              SELECT seed.memory_type, seed.topic_key, seed_state.state_key
              FROM memories seed
              LEFT JOIN memory_state_keys seed_state ON seed_state.id = seed.state_key_id
@@ -51,9 +57,9 @@ pub(super) fn load(
                 COALESCE(memories.owner_key, memories.target_project, memories.project),
                 state_key.state_key, memories.owner_scope IS NOT NULL,
                 NOT ({policy_filter})
-         FROM memories
+         FROM memories NOT INDEXED
          LEFT JOIN memory_state_keys state_key ON state_key.id = memories.state_key_id
-         WHERE {owner_filter}
+         WHERE memories.id IN ({candidates}) AND {owner_filter}
            AND memories.memory_type IN ('bugfix', 'architecture', 'decision', 'discovery')
            AND (?3 IS NULL OR memories.branch IS NULL OR memories.branch = ?3)
            AND EXISTS (

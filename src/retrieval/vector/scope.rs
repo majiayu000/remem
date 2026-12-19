@@ -7,20 +7,51 @@ use super::VectorSearchFilters;
 pub(crate) struct VectorSearchScope {
     pub(super) conditions: Vec<String>,
     pub(super) values: Vec<Box<dyn ToSql>>,
+    indexed_project: bool,
 }
 
 impl VectorSearchScope {
-    pub(crate) fn from_memory_predicates(
+    pub(crate) fn from_indexed_project(
         conditions: Vec<String>,
         values: Vec<Box<dyn ToSql>>,
     ) -> Self {
-        Self { conditions, values }
+        Self {
+            conditions,
+            values,
+            indexed_project: true,
+        }
     }
 
     pub(super) fn from_filters(filters: VectorSearchFilters<'_>) -> Self {
         let (conditions, values) =
             super::super::vector_candidates::memory_filter_conditions(filters, 1);
-        Self::from_memory_predicates(conditions, values)
+        Self {
+            conditions,
+            values,
+            indexed_project: false,
+        }
+    }
+
+    /// A small project has no need for KNN pruning. This probe only selects
+    /// an execution plan. The scoring query always checks full eligibility.
+    pub(super) fn project_fits_window(
+        &self,
+        conn: &rusqlite::Connection,
+        k: usize,
+    ) -> anyhow::Result<bool> {
+        if !self.indexed_project {
+            return Ok(false);
+        }
+        let sql = format!(
+            "SELECT NOT EXISTS (SELECT 1 FROM memories m NOT INDEXED
+                                WHERE {} LIMIT 1 OFFSET {k})",
+            self.predicate()
+        );
+        Ok(conn.query_row(
+            &sql,
+            crate::db::to_sql_refs(&self.values).as_slice(),
+            |row| row.get(0),
+        )?)
     }
 
     pub(super) fn predicate(&self) -> String {

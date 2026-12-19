@@ -66,9 +66,11 @@ The CI lifecycle guard enforces the highest-risk parts of this flow. See
 
 | Directory | Status | Notes |
 |---|---|---|
+| `bounded-hook-work/` | Current contract | Worker-owned spill recovery, scoped context reads, and a read-only view of audit retention candidates. |
 | `GH1086/` | Current contract | Supported CLI for previewing, applying, listing, and revoking audited project identity aliases. Refs #1086. |
 | `associative-multihop-fixtures/` | Implemented evidence contract | Associative entity-hop golden fixtures used by the literal graph decision gate. GH-853 supplies the trusted `graph_edges` arm and same-head production decision. Refs #676, #853. |
 | `cache-stable-injection/` | Current contract | Product and technical contract for a deterministic, prefix-cache-stable context block: byte-identical renders for unchanged memory state, additive prompt-time injection, and churn evals. Refs #673. |
+| `sessionstart-latency/` | Current contract | Reuse SessionStart work across Unix hooks with per-session gating, invalidation and durable audits. |
 | `context-budget-config/` | Current contract | SessionStart numeric budgets live in `config.toml` `[context]`; `REMEM_CONTEXT_*` remains an env escape hatch with the previous parse rules. |
 | `pricing-config/` | Current contract | USD cost overrides and unchanged compiled rate precedence, per-attempt observed/partial/missing/invalid/estimated usage, preserved failed-attempt evidence, and independent cost-coverage counts across CLI/API/status/timeline. Historical usage remains unverified. Refs #1102, #1105. |
 | `prompt-time-candidate-index/` | Current contract | Codex UserPromptSubmit activation and the compact prompt-time candidate index: first-turn continuity anchors plus existing hybrid RRF memory leads, with no final confidence threshold or body preload. |

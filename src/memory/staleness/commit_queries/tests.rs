@@ -153,21 +153,68 @@ fn optimized_queries_preserve_path_normalization_and_epoch_tie_break() -> Result
     )?;
     insert_query_commit_fixture(&conn, 11, 100, Some("main"), r#"["/repo/src/lib.rs"]"#)?;
 
-    let anchor = source_commit_anchor_for_session(
+    let files = HashMap::from([("src/lib.rs".to_string(), 100)]);
+    let anchors = source_commit_anchors(
         &conn,
         PROJECT,
-        "memory-session",
+        &["memory-session".to_string()],
         Some("main"),
-        100,
-        "src/lib.rs",
+        &files,
         true,
-    )?
-    .expect("source path variant must remain anchored");
+    )?;
+    let anchor = &anchors["src/lib.rs"];
     assert_eq!((anchor.epoch, anchor.id), (100, 10));
     assert!(
-        later_commit_touches_file(&conn, PROJECT, &anchor, Some("main"), "src/lib.rs", true,)?,
+        later_commit_touches_file(&conn, PROJECT, anchor, Some("main"), "src/lib.rs", true,)?,
         "same-epoch commit with a larger id and equivalent absolute path must be later"
     );
+    Ok(())
+}
+
+#[test]
+fn source_queries_run_once_per_session_and_keep_each_files_cutoff() -> Result<()> {
+    let conn = migrated_staleness_query_connection()?;
+    for (id, epoch, session, branch, paths) in [
+        (1, 50, "one", "main", r#"["src/a","src/b"]"#),
+        (2, 80, "two", "main", r#"["src/a","src/b","docs"]"#),
+        (3, 80, "one", "main", r#"["src/b"]"#),
+        (4, 90, "two", "other", r#"["src/b"]"#),
+    ] {
+        insert_query_commit_fixture(&conn, id, epoch, Some(branch), paths)?;
+        conn.execute(
+            "INSERT INTO git_commit_sessions
+             (commit_id, session_id, memory_session_id, source, linked_at_epoch)
+             VALUES (?1, ?2, ?3, 'test', ?4)",
+            params![id, format!("content-{id}"), session, epoch],
+        )?;
+    }
+    let files = HashMap::from([
+        ("src/a".to_string(), 60),
+        ("src/b".to_string(), 100),
+        ("docs/guide".to_string(), 80),
+        ("untracked".to_string(), 100),
+    ]);
+    for (use_files, sql) in [
+        (true, SOURCE_COMMIT_FILES_SQL),
+        (false, SOURCE_COMMIT_JSON_SQL),
+    ] {
+        let anchors = source_commit_anchors(
+            &conn,
+            PROJECT,
+            &["one".to_string(), "two".to_string()],
+            Some("main"),
+            &files,
+            use_files,
+        )?;
+        assert_eq!(anchors.len(), 3);
+        assert_eq!(anchors["src/a"].id, 1);
+        assert_eq!(anchors["src/b"].id, 3);
+        assert_eq!(anchors["docs/guide"].id, 2);
+        assert_eq!(
+            conn.prepare_cached(sql)?.get_status(StatementStatus::Run),
+            2
+        );
+    }
     Ok(())
 }
 

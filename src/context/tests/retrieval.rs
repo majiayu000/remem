@@ -583,6 +583,7 @@ fn hybrid_context_fact_retrieval_applies_owner_filter_before_ranking() -> anyhow
 
 #[test]
 fn hybrid_context_vector_recall_is_not_crowded_out_by_global_hits() -> anyhow::Result<()> {
+    let _env = super::engine_convergence::ScopedFeatureHashEnv::new();
     let conn = Connection::open_in_memory()?;
     setup_context_schema(&conn);
     let project = "/tmp/remem";

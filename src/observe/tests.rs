@@ -542,10 +542,9 @@ mod cursor_observe {
             ("tool_result".to_string(), "tool_result".to_string(), 1)
         );
         conn.execute_batch("DROP TRIGGER fail_cursor_projection_update")?;
-        drop(conn);
-
-        crate::observe::observe_cursor_bytes(&failure_payload("tu-rollback")).await?;
-        let conn = db::open_db()?;
+        assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 1);
+        assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 0);
+        crate::observe::observe_cursor_bytes(&success_payload("Read", "tu-rollback")).await?;
         let after_retry: (String, String, i64) = conn.query_row(
             "SELECT ce.event_type, e.event_type,
                     (SELECT COUNT(*) FROM events WHERE captured_event_id = ce.id)
@@ -674,12 +673,25 @@ mod cursor_observe {
         );
         assert!(spill.contains("cursor_tool_failure"));
 
-        // Migrate the database, then replay through the normal path.
+        // Deliver the opposite outcome before the worker recovers the failed call.
         std::fs::remove_file(dir.db_path())?;
         drop(db::open_db()?);
-        crate::observe::observe_cursor_bytes(&success_payload("Read", "tu-after")).await?;
-
+        crate::observe::observe_cursor_bytes(&success_payload("Read", "tu-spill")).await?;
+        assert!(
+            spill_path.exists(),
+            "live hook must leave the backlog alone"
+        );
         let conn = db::open_db()?;
+        assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 1);
+        assert_eq!(crate::observe::replay_spilled_capture_events(&conn)?, 0);
+        assert_eq!(
+            conn.query_row(
+                "SELECT count(*) FROM events WHERE event_type = 'cursor_tool_failure'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )?,
+            1
+        );
         let replayed: String = conn.query_row(
             "SELECT event_type FROM captured_events WHERE event_id = 'cursor-tool:tu-spill'",
             [],

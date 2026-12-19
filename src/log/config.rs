@@ -86,7 +86,9 @@ pub(crate) fn log_max_bytes() -> u64 {
 }
 
 pub(crate) fn rotated_log_path(base: &Path, index: usize) -> PathBuf {
-    PathBuf::from(format!("{}.{}", base.display(), index))
+    let mut path = base.as_os_str().to_owned();
+    path.push(format!(".{index}"));
+    path.into()
 }
 
 pub(crate) fn log_lock_path(base: &Path) -> PathBuf {

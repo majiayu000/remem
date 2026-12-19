@@ -1,5 +1,8 @@
 pub mod capture;
 pub mod capture_drop;
+#[cfg(target_os = "macos")]
+#[doc(hidden)]
+pub mod context_pages;
 pub mod core;
 pub mod crypto;
 mod data_dir;
@@ -7,6 +10,7 @@ mod extraction;
 pub(crate) mod extraction_replay;
 mod extraction_task_kind;
 pub mod failure_lifecycle;
+pub(crate) mod hook_wal;
 pub mod job;
 pub mod models;
 pub mod observation;

@@ -27,13 +27,13 @@ const EMBEDDING_ENV_KEYS: &[&str] = &[
     "OPENAI_API_KEY",
 ];
 
-struct ScopedFeatureHashEnv {
+pub(super) struct ScopedFeatureHashEnv {
     _guard: crate::runtime_config::TestEnvGuard,
     saved: Vec<(&'static str, Option<String>)>,
 }
 
 impl ScopedFeatureHashEnv {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let guard = crate::runtime_config::TEST_ENV_LOCK
             .lock()
             .expect("embedding env lock should acquire");

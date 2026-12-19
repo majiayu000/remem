@@ -69,7 +69,12 @@ as deterministic captured `message` events before the `session_stop` row in
 the same capture batch. User turns retain `user_prompt` trust, while assistant
 turns and the Stop row remain `external_content` because flattened assistant
 text cannot prove local provenance; meta/XML control turns are excluded from
-trusted identities. Git branch state is resolved once before the batch, and
+trusted identities. Claude's tool hook does not capture every web or MCP
+read. An earlier local event therefore cannot establish the origin of a Stop
+reply. When the same claim has direct local evidence, the existing per-claim
+resolver can bind it to that event. Bash classification checks the command
+when available, so URLs in local command output do not lower its trust.
+Git branch state is resolved once before the batch, and
 transcript-derived message events share the rollup prompt's 128-message/64 KiB
 aggregate budget.
 
@@ -109,6 +114,27 @@ The host boundary is capability-specific:
 | Automatic Stop memory | Supported | Supported | Not installed by the v1 profile |
 | Tool-event capture | Installed PostToolUse hooks | Legacy Bash observe is opt-in | Runtime exists; no hook is installed by the v1 profile |
 | Compiled Bash rules | Optional PreToolUse warn/block | Unsupported | Unsupported |
+
+Short-lived gated SessionStart and capture connections leave committed records in
+the WAL on close. After a hook sees at least 128 outstanding frames, the same
+executable can perform a passive checkpoint in a separate process. An exclusive
+file lock and a one-second launch interval bound maintenance. On macOS the
+helper checks outstanding frames every 750 ms. It waits while the count
+grows, up to 65,536 frames. Only a hook that sees this helper and a backlog
+below that mark can leave automatic checkpointing to the helper. New
+connections otherwise use SQLite's normal 1,000-frame trigger. Durability
+settings stay unchanged. The helper runs no capture, migration or extraction
+work.
+
+On macOS, each context process observes its first render only and uses up
+to 64 encrypted hint files in the data directory. Each hint covers at most
+96 MiB of the main database. The Git probe and database reads can overlap
+advisory I/O. New read-ahead requests stop after 50 ms. The hook holds the
+advisory file handle until SQLite closes. Missing, obsolete and
+unreadable hints cannot supply data or bypass visibility, ranking or auditing.
+On a standalone gated macOS render, a read-only connection can compute the gate
+fingerprint while the main connection retrieves the context. An intervening
+write invalidates the fingerprint. Strict repeat checks stay serial.
 
 Bounded Graph retrieval, deterministic eval gates, and the default-built
 `local-onnx` provider are production surfaces. Their conditional callers do not
@@ -310,6 +336,22 @@ renderer only on macOS/Linux; Windows fails closed (explicit error for
 
 ### 3. Background Distillation (Stop → summarize + worker)
 
+The Observe and Stop hooks persist only the current input. On the first
+pass and then at one-minute intervals the CLI worker claims at most eight
+records per spill queue for recovery. A one-shot worker does this once.
+The unprocessed suffix goes ahead of delayed retries. Failed attempts wait
+at least 1, 2, 4 and 8 minutes respectively. The fifth failure moves the
+record to the protected dead-letter queue. A newer committed Stop for the
+same host, project and session takes precedence over a delayed one. Recovery
+preserves Git evidence from the older Stop. Explicit extraction replay
+does not drain hook queues.
+
+The worker also advances a single FTS5 merge step during each scheduled
+cleanup probe. Enqueuing the daily cleanup starts a cross-level merge.
+Later probes continue it using SQLite's own progress. Each step targets
+64 output pages and runs outside the cleanup transaction. Live hooks do
+not trigger this work.
+
 ```
 Stop hook fires
        │
@@ -355,9 +397,20 @@ Stop hook fires
 ```
 
 A once worker shares a process-local budget of four potential AI work items
-across extraction tasks, Compress/Dream jobs, and retrieval enrichment, and
+across extraction tasks, Compress jobs, Dream clusters and retrieval enrichment, and
 stops admitting new work after 180 seconds. The budget is checked between
-items; an already-running provider call keeps its surface-specific timeout.
+items. An already-running provider call keeps its surface-specific timeout.
+Only graph dependency waits rescheduled before generation are counted
+separately. During a once worker's extraction turn, a wait leaves room for
+another extraction claim before switching queues. After eight waits, the
+remaining claims in this once run skip
+the graph stage. Rechecks retain their five-minute timer and take their
+place in the group by time eligible. Remaining graph work hidden by the cap
+keeps this run out of idle enrichment. A genuinely idle queue can still
+admit enrichment under the shared budget. A once worker processes a single
+Dream cluster per claim, preferring untried clusters over previous failures.
+If more remain, the current lease owner returns the same job to pending.
+The next claim consults the persisted decisions again.
 Daemon workers remain long-running, with the retrieval-enrichment interval
 providing the background rate limit.
 
@@ -520,6 +573,19 @@ New session starts
        ├─ Active workstreams with status + next action
        └─ Recent session summaries (request/completed)
 ```
+
+For vector-disabled Claude and Codex hooks on Unix, the caller resolves the
+invocation and can hand it to a short-lived helper in the private data
+directory. The helper retains one SQLCipher connection. Each request checks
+external commits, scope, branch, local instructions and expiration. Loaded
+render inputs can be reused within their reference second. FTS results and the
+shared portion of the version fingerprint remain valid until their inputs
+change. Suppression and emission still write through the normal gate and audit
+code. The helper schedules its own passive checkpoints after replying.
+On macOS it uses the same WAL growth and pressure checks as short-lived
+hooks, accepting more requests between checks. A configuration, key,
+store or executable change retires the helper.
+See the [SessionStart latency contract](specs/sessionstart-latency/TECH.md).
 
 Bundle-backed emissions persist the sealed, payload-free `ContextAudit` and
 its SHA-256 in the same transaction as `context_injection_items`. Both share
@@ -892,6 +958,7 @@ estimates or repriced rows from older schema versions; new Codex rows should use
 
 ```bash
 remem cleanup --dry-run --json    # Preview retention counts
+remem cleanup --dry-run --audit-retention --json  # Count old dropped candidates and references, read-only
 remem cleanup --dry-run --json --archived-failures
 remem cleanup                     # Apply cleanup
 ```

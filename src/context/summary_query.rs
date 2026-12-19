@@ -205,32 +205,12 @@ fn query_summary_batch(
     require_next_steps: bool,
 ) -> Result<Vec<SessionSummaryQueryRow>> {
     let epoch_secs_only = crate::db::query::EPOCH_SECS_ONLY;
-    let mut params_vec: Vec<Box<dyn rusqlite::types::ToSql>> = Vec::new();
-    let (owner_clause, idx) = crate::project_alias::push_project_value_filter(
-        conn,
-        "ss.owner_key",
-        project,
-        1,
-        &mut params_vec,
-    )?;
-    let (target_clause, idx) = crate::project_alias::push_project_value_filter(
-        conn,
-        "ss.target_project",
-        project,
-        idx,
-        &mut params_vec,
-    )?;
-    let (legacy_clause, idx) = crate::project_alias::push_project_value_filter(
-        conn,
-        "ss.project",
-        project,
-        idx,
-        &mut params_vec,
-    )?;
-    let limit_idx = idx;
-    params_vec.push(Box::new(limit as i64));
-    let next_steps_idx = limit_idx + 1;
-    params_vec.push(Box::new(i64::from(require_next_steps)));
+    let projects =
+        serde_json::to_string(&crate::project_alias::project_filter_values(conn, project)?)?;
+    let paths = "SELECT value FROM json_each(?1)";
+    let candidates = crate::project_alias::project_candidate_ids_sql("session_summaries", paths);
+    // Force rowid lookups on the outer table. An owner_scope-only index
+    // walk visits almost every legacy summary before filtering by project.
     let sql = format!(
         "SELECT ss.id, \
              CASE \
@@ -255,11 +235,11 @@ fn query_summary_batch(
              ss.learned, \
              ss.next_steps, \
              ss.preferences \
-         FROM session_summaries ss \
+         FROM session_summaries ss NOT INDEXED \
          LEFT JOIN sessions s ON s.id = ss.session_row_id \
-         WHERE ss.{epoch_secs_only} \
-           AND ((?{next_steps_idx} = 0 AND NULLIF(TRIM(ss.request), '') IS NOT NULL) \
-                OR (?{next_steps_idx} = 1 AND NULLIF(TRIM(ss.next_steps), '') IS NOT NULL)) \
+         WHERE ss.id IN ({candidates}) AND ss.{epoch_secs_only} \
+           AND ((?3 = 0 AND NULLIF(TRIM(ss.request), '') IS NOT NULL) \
+                OR (?3 = 1 AND NULLIF(TRIM(ss.next_steps), '') IS NOT NULL)) \
            AND COALESCE(ss.poisoning_status, 'legacy_unscanned') != 'quarantined' \
            AND (ss.session_row_id IS NULL \
                 OR ss.request NOT LIKE 'Captured event range %..%' \
@@ -267,30 +247,32 @@ fn query_summary_batch(
                 OR COALESCE(ss.learned, '') != '' \
                 OR COALESCE(ss.next_steps, '') != '' \
                 OR COALESCE(ss.preferences, '') != '') \
-           AND ((ss.owner_scope = 'repo' AND {owner_clause}) \
-                OR (ss.owner_scope = 'repo' AND {target_clause}) \
-                OR (ss.owner_scope IS NULL AND {legacy_clause})) \
+           AND ((ss.owner_scope = 'repo' AND ss.owner_key IN ({paths})) \
+                OR (ss.owner_scope = 'repo' AND ss.target_project IN ({paths})) \
+                OR (ss.owner_scope IS NULL AND ss.project IN ({paths}))) \
          ORDER BY ss.created_at_epoch DESC, display_request ASC, ss.completed ASC \
-         LIMIT ?{limit_idx}",
+         LIMIT ?2",
     );
     let mut stmt = conn.prepare_cached(&sql)?;
-    let refs = crate::db::to_sql_refs(&params_vec);
-    let rows = stmt.query_map(refs.as_slice(), |row| {
-        Ok(SessionSummaryQueryRow {
-            summary: SessionSummaryBrief {
-                id: row.get(0)?,
-                request: row.get(1)?,
-                completed: row.get(2)?,
-                created_at_epoch: row.get(3)?,
-            },
-            session_key: row.get(4)?,
-            source_request: row.get(5)?,
-            decisions: row.get(6)?,
-            learned: row.get(7)?,
-            next_steps: row.get(8)?,
-            preferences: row.get(9)?,
-        })
-    })?;
+    let rows = stmt.query_map(
+        rusqlite::params![projects, limit as i64, require_next_steps],
+        |row| {
+            Ok(SessionSummaryQueryRow {
+                summary: SessionSummaryBrief {
+                    id: row.get(0)?,
+                    request: row.get(1)?,
+                    completed: row.get(2)?,
+                    created_at_epoch: row.get(3)?,
+                },
+                session_key: row.get(4)?,
+                source_request: row.get(5)?,
+                decisions: row.get(6)?,
+                learned: row.get(7)?,
+                next_steps: row.get(8)?,
+                preferences: row.get(9)?,
+            })
+        },
+    )?;
     crate::db::query::collect_rows(rows)
 }
 

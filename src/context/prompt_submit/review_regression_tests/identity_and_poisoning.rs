@@ -69,7 +69,7 @@ fn prior_alias_project_audit_suppresses_canonical_reinjection() -> Result<()> {
 }
 
 #[test]
-fn prompt_event_id_is_parsed_from_known_injection_prefix() -> Result<()> {
+fn prompt_event_key_keeps_the_session_prefix_and_opaque_id() -> Result<()> {
     let conn = setup_review_conn()?;
     let project = "/tmp/remem/:prompt-event:/ambiguous";
     let session_id = "sess-prompt-event-delimiter";
@@ -98,8 +98,12 @@ fn prompt_event_id_is_parsed_from_known_injection_prefix() -> Result<()> {
         force: false,
         gate_mode: None,
     };
-    let prior_key = prompt_injection_key(&invocation, Some("evt-prior"))
-        .ok_or_else(|| anyhow::anyhow!("prior prompt key"))?;
+    let event = "evt-prior:prompt-event:tail";
+    let prior_key = prompt_injection_key(&invocation, event);
+    assert_eq!(
+        prior_key,
+        format!("session:{project}:{session_id}:prompt-event:{event}")
+    );
     let decision = ContextGateDecision {
         output: "# remem prompt candidate index\n".to_string(),
         action: ContextGateAction::Bypassed,
@@ -121,18 +125,62 @@ fn prompt_event_id_is_parsed_from_known_injection_prefix() -> Result<()> {
         )],
     )?;
 
-    let later = prompt_injection_key(&invocation, Some("evt-later"));
-    let previous = previously_injected_memory_ids(&conn, &invocation, later.as_deref())?;
+    let previous = previously_injected_memory_ids(&conn, &invocation, Some("evt-later"))?;
     assert!(
         previous.contains(&memory_id),
         "later prompt must still see the prior event"
     );
 
-    let same = prompt_injection_key(&invocation, Some("evt-prior"));
-    let current = previously_injected_memory_ids(&conn, &invocation, same.as_deref())?;
+    let current = previously_injected_memory_ids(&conn, &invocation, Some(event))?;
     assert!(
         !current.contains(&memory_id),
         "current prompt-event items must be excluded even when the project path contains :prompt-event:"
+    );
+    Ok(())
+}
+
+#[test]
+fn retries_ignore_only_the_current_event_across_aliases() -> Result<()> {
+    let conn = setup_review_conn()?;
+    let canonical = "/tmp/remem-prompt-current";
+    let alias = "/virtual/previous:prompt-event:project";
+    register_project_alias(&conn, canonical, alias)?;
+    let invocation = ContextInvocation {
+        cwd: canonical.to_string(),
+        project: canonical.to_string(),
+        session_id: Some("sess".to_string()),
+        transcript_path: None,
+        source: Some("UserPromptSubmit".to_string()),
+        host: HostKind::CodexCli,
+        use_colors: false,
+        debug: false,
+        force: false,
+        gate_mode: None,
+    };
+    conn.execute(
+        "INSERT INTO context_injection_items
+         (injection_run_id, host, project, session_id, injection_key, output_mode, decision,
+          item_kind, memory_id, channel, status, injected_at_epoch)
+         SELECT id, host, project, session, key, 'prompt_submit', 'prompt_submit',
+                'memory', id, 'prompt_submit', 'injected', 1
+         FROM (
+            SELECT 1 id, 'codex-cli' host, ?1 project, 'sess' session, 'session:' || ?1 || ':sess:prompt-event:now' key
+            UNION ALL SELECT 2, 'codex-cli', ?2, 'sess', 'session:' || ?2 || ':sess:prompt-event:now'
+            UNION ALL SELECT 3, 'codex-cli', ?2, 'sess', 'session:' || ?2 || ':sess:prompt-event:now:later'
+            UNION ALL SELECT 4, 'codex-cli', ?1, 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
+            UNION ALL SELECT 5, 'codex-cli', ?1, 'other', 'session:' || ?1 || ':sess:prompt-event:prior'
+            UNION ALL SELECT 6, 'codex-cli', '/unrelated', 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
+            UNION ALL SELECT 7, 'claude-code', ?1, 'sess', 'session:' || ?1 || ':sess:prompt-event:prior'
+         )",
+        params![canonical, alias],
+    )?;
+    assert_eq!(
+        previously_injected_memory_ids(&conn, &invocation, Some("now"))?,
+        [3, 4].into()
+    );
+    assert_eq!(
+        previously_injected_memory_ids(&conn, &invocation, None)?,
+        [1, 2, 3, 4].into()
     );
     Ok(())
 }

@@ -8,6 +8,7 @@ use super::host::{resolve_host_kind, HostKind};
 const CONTEXT_STDIN_TIMEOUT_MS: u64 = 1000;
 
 #[derive(Debug, Clone)]
+#[cfg_attr(unix, derive(serde::Serialize, serde::Deserialize))]
 pub(super) struct ContextInvocation {
     pub cwd: String,
     pub project: String,
@@ -36,7 +37,7 @@ struct ContextHookTarget {
 }
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct ContextCliOptions {
+pub(crate) struct ContextCliOptions {
     pub cwd: Option<String>,
     pub session_id: Option<String>,
     pub host: Option<String>,

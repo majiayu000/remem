@@ -193,9 +193,14 @@ pub(in crate::cli) fn run_cleanup(
     dry_run: bool,
     json: bool,
     archived_failures: Option<i64>,
+    audit_retention: bool,
 ) -> Result<()> {
     let policy = CleanupPolicy::manual(archived_failures)?;
-    let conn = db::open_db()?;
+    let conn = if audit_retention {
+        db::open_db_read_only_current()?
+    } else {
+        db::open_db()?
+    };
     let now_epoch = chrono::Utc::now().timestamp();
     let report = if dry_run {
         CleanupReport {
@@ -213,14 +218,32 @@ pub(in crate::cli) fn run_cleanup(
             applied: Some(execution.applied),
         }
     };
+    let audit = audit_retention
+        .then(|| {
+            crate::maintenance::preview_audit_retention(
+                &conn,
+                crate::context::retention_cutoff_epoch(now_epoch),
+            )
+        })
+        .transpose()?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
+        if let Some(preview) = audit {
+            let mut value = serde_json::to_value(&report)?;
+            value["audit_retention"] = serde_json::to_value(preview)?;
+            println!("{}", serde_json::to_string_pretty(&value)?);
+        } else {
+            println!("{}", serde_json::to_string_pretty(&report)?);
+        }
         return Ok(());
     }
 
     if dry_run {
         println!("Cleanup dry-run:");
         print_cleanup_plan(&report.plan);
+        if let Some(audit) = audit {
+            println!("  Injection audit before {} (preview only): {} dropped, {} protected, {} unreferenced",
+                audit.cutoff_epoch, audit.older_dropped, audit.protected_dropped, audit.unreferenced_dropped);
+        }
         println!("  No changes written.");
     } else {
         println!("Cleanup complete:");

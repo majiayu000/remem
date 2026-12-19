@@ -9,6 +9,8 @@ use super::constants::DREAM_NO_MERGE_REVIEW_SECS;
 pub(super) struct ClusterPlan {
     pub eligible: Vec<Cluster>,
     pub suppressed: usize,
+    /// A repeatedly failing cluster must not starve its untried siblings.
+    pub next_index: usize,
 }
 
 pub(super) fn load_cluster_plan(
@@ -19,16 +21,27 @@ pub(super) fn load_cluster_plan(
     let now = chrono::Utc::now().timestamp();
     let mut eligible = Vec::new();
     let mut suppressed = 0usize;
+    let mut next_index = None;
     for cluster in clusters {
-        if is_suppressed(conn, project, &cluster, now)? {
-            suppressed += 1;
-        } else {
-            eligible.push(cluster);
+        match prior_decision(conn, project, &cluster)? {
+            Some((decision, review))
+                if matches!(decision.as_str(), "no_merge" | "defer")
+                    && review.is_none_or(|epoch| epoch > now) =>
+            {
+                suppressed += 1;
+                continue;
+            }
+            Some((decision, _)) if decision == "failed" => {}
+            _ => {
+                next_index.get_or_insert(eligible.len());
+            }
         }
+        eligible.push(cluster);
     }
     Ok(ClusterPlan {
         eligible,
         suppressed,
+        next_index: next_index.unwrap_or(0),
     })
 }
 
@@ -97,9 +110,13 @@ pub(super) fn record_defer(
     )
 }
 
-fn is_suppressed(conn: &Connection, project: &str, cluster: &Cluster, now: i64) -> Result<bool> {
+fn prior_decision(
+    conn: &Connection,
+    project: &str,
+    cluster: &Cluster,
+) -> Result<Option<(String, Option<i64>)>> {
     let Some(memory_type) = cluster_memory_type(cluster) else {
-        return Ok(false);
+        return Ok(None);
     };
     let signature = cluster_signature(project, cluster);
     let row: Option<(String, Option<i64>)> = conn
@@ -113,11 +130,7 @@ fn is_suppressed(conn: &Connection, project: &str, cluster: &Cluster, now: i64) 
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let Some((decision, next_review_epoch)) = row else {
-        return Ok(false);
-    };
-    Ok(matches!(decision.as_str(), "no_merge" | "defer")
-        && next_review_epoch.is_none_or(|epoch| epoch > now))
+    Ok(row)
 }
 
 fn upsert_decision(
@@ -235,6 +248,25 @@ mod tests {
         let conn = Connection::open_in_memory().expect("in-memory db");
         setup_memory_schema(&conn);
         conn
+    }
+
+    #[test]
+    fn bounded_claim_leaves_failures_eligible_but_prefers_untried_clusters() -> Result<()> {
+        let conn = setup_conn();
+        let project = "test-project";
+        let failed = cluster(100);
+        let untried = Cluster {
+            members: vec![member(3, 100), member(4, 100)],
+        };
+        record_failed(&conn, project, &failed, "fixture failure")?;
+        let plan = load_cluster_plan(&conn, project, vec![failed, untried])?;
+        assert_eq!(plan.suppressed, 0);
+        assert_eq!(plan.eligible.len(), 2);
+        assert_eq!(plan.eligible[0].members[0].id, 1);
+        assert_eq!(plan.eligible[plan.next_index].members[0].id, 3);
+        let retry = load_cluster_plan(&conn, project, vec![cluster(100)])?;
+        assert_eq!(retry.eligible[retry.next_index].members[0].id, 1);
+        Ok(())
     }
 
     #[test]

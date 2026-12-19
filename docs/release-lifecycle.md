@@ -211,6 +211,18 @@ Do not announce a release until the GitHub Release, crates.io package, npm
 package, MCP registry entry, and clean install smoke all agree on the same
 version.
 
+Once they agree, finalize `CHANGELOG.md` on `main`:
+
+- [ ] Replace `Unreleased` in the released version's heading with the GitHub
+      Release date in UTC, for example `## [X.Y.Z] - 2026-12-03`.
+- [ ] Mark every staged version between the previous release and this one as
+      `Not published (shipped in X.Y.Z)`. `check_version_bump.py` requires a
+      version bump on every binary-impacting pull request, so most staged
+      versions are never tagged; their changes ship in the next release.
+- [ ] Leave `plugins/remem/runtimes/remem-releases.json` in its staged
+      `state: "unreleased"` form. When Auto Release is enabled, it fails on
+      every `main` push while the current version is not staged that way.
+
 The MCP registry entry is published by the `publish-mcp-registry` release job
 from the repo-root `server.json` via GitHub OIDC (no long-lived token). The
 registry validates ownership through the `mcpName` field inside the published
