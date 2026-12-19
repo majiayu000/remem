@@ -26,6 +26,35 @@ pub(in crate::cli) fn run_status(json: bool, share: bool) -> Result<()> {
     Ok(())
 }
 
+fn local_day_start<Tz: chrono::TimeZone>(now: chrono::DateTime<Tz>) -> i64 {
+    use chrono::{Duration, NaiveTime, Timelike};
+
+    let zone = now.timezone();
+    let midnight = now.date_naive().and_time(NaiveTime::MIN);
+    let resolve = |secs| {
+        zone.from_local_datetime(&(midnight + Duration::seconds(secs)))
+            .earliest()
+    };
+    if let Some(start) = resolve(0) {
+        return start.timestamp();
+    }
+
+    // When a clock change skips midnight, find the first valid second that day.
+    let mut lo = 0;
+    let mut hi = i64::from(now.time().num_seconds_from_midnight());
+    let mut start = now.timestamp();
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if let Some(at) = resolve(mid) {
+            hi = mid;
+            start = at.timestamp();
+        } else {
+            lo = mid;
+        }
+    }
+    start
+}
+
 fn load_status_report() -> Result<StatusReport> {
     let db_path = db::try_db_path()?;
     ensure_status_database_can_migrate(&db_path)?;
@@ -38,11 +67,7 @@ fn load_status_report() -> Result<StatusReport> {
     let replayable_legacy_pending =
         db::pending::admin::count_legacy_migration_candidates(&conn, None, i64::MAX)? as i64;
 
-    let today_start = chrono::Local::now()
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .map(|dt| dt.and_utc().timestamp())
-        .unwrap_or(0);
+    let today_start = local_day_start(chrono::Local::now());
     let daily_stats = db::query_daily_activity_stats(&conn, today_start)?;
     let top_projects = db::query_top_projects(&conn, 5)?;
     let now = chrono::Utc::now().timestamp();
