@@ -105,6 +105,17 @@ def check_distribution_channels() -> None:
         if f"\n  {job}:\n    needs: {dependency}\n" not in text:
             die(f"{job} must depend on {dependency} only")
 
+    for workflow in (AUTO_RELEASE, RELEASE):
+        source = workflow.read_text(encoding="utf-8")
+        if "NPM_TOKEN" in source or "NODE_AUTH_TOKEN" in source:
+            die(f"{workflow.name} must not require an npm publish token")
+
+    for job in ("publish-npm", "publish-dsh"):
+        config = text.split(f"\n  {job}:\n", 1)[1].split("\n    steps:", 1)[0]
+        permissions = config.partition("\n    permissions:\n")[2].split("\n    env:", 1)[0]
+        if "      id-token: write" not in permissions.splitlines():
+            die(f"{job} must grant job-scoped OIDC for npm trusted publishing")
+
     wrapper = {"name": "@remem-ai/remem", "version": "1.2.3"}
     with patch.object(check_release_registry, "urlopen", return_value=io.StringIO(json.dumps(wrapper))) as fetch:
         if not check_release_registry.published("npm", wrapper):
