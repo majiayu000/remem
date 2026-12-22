@@ -16,6 +16,10 @@ updates:
       interval: weekly
     cooldown:
       default-days: 3
+    # The adapter supports Node 22.19+, so its types must not describe newer APIs.
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
     groups:
       dsh-remem-minor-and-patch:
         update-types: [minor, patch]
@@ -29,6 +33,9 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # The action tag selects the Rust version; bump it together with the code.
+    ignore:
+      - dependency-name: dtolnay/rust-toolchain
     groups:
       github-actions:
         patterns: ["*"]
