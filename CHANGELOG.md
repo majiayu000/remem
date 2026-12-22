@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.24] - Unreleased
+
+### Fixed
+
+- Count today's activity in `remem status` from local midnight instead of midnight UTC.
+
 ## [0.7.23] - Unreleased
 
 ### Fixed
