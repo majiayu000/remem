@@ -3,6 +3,20 @@ use serde_json::Value;
 
 use super::*;
 
+#[test]
+fn today_starts_at_local_midnight_on_either_side_of_utc() {
+    use chrono::DateTime;
+
+    for (now, start) in [
+        ("2026-01-02T01:00:00+09:00", "2026-01-01T15:00:00Z"),
+        ("2026-01-02T20:00:00-08:00", "2026-01-02T08:00:00Z"),
+    ] {
+        let now = DateTime::parse_from_rfc3339(now).unwrap();
+        let expected = DateTime::parse_from_rfc3339(start).unwrap().timestamp();
+        assert_eq!(local_day_start(now), expected);
+    }
+}
+
 fn status_report_fixture() -> StatusReport {
     StatusReport {
         version: "0.4.5".to_string(),

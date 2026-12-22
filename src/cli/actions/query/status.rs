@@ -5,9 +5,11 @@ use crate::doctor::health_action::{
     queue_actions_with_replay, render_action_block, worker_once_fallback_human,
 };
 
+mod day_boundary;
 mod share;
 mod spend;
 mod types;
+use day_boundary::local_day_start;
 use share::render_share_card;
 use types::*;
 
@@ -38,11 +40,7 @@ fn load_status_report() -> Result<StatusReport> {
     let replayable_legacy_pending =
         db::pending::admin::count_legacy_migration_candidates(&conn, None, i64::MAX)? as i64;
 
-    let today_start = chrono::Local::now()
-        .date_naive()
-        .and_hms_opt(0, 0, 0)
-        .map(|dt| dt.and_utc().timestamp())
-        .unwrap_or(0);
+    let today_start = local_day_start(chrono::Local::now());
     let daily_stats = db::query_daily_activity_stats(&conn, today_start)?;
     let top_projects = db::query_top_projects(&conn, 5)?;
     let now = chrono::Utc::now().timestamp();
