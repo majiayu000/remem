@@ -599,7 +599,13 @@ checked-in report.
 - On Unix, the data directory is set to `0700` and the key file is created
   `0600`; other platforms rely on the default permissions of the user profile.
 - The REST API binds to `127.0.0.1` and requires a bearer token.
-- Hook-captured event previews are redacted before durable storage.
+- Hook-captured event previews are redacted before durable storage and before
+  they are written to `remem.log`.
+- The raw archive stores chat turns as they were said, inside the encrypted
+  database. Raw text returned by the CLI, MCP and REST API has recognizable
+  credentials replaced with `[REDACTED]`: known token formats, private keys, URL
+  passwords and values assigned to credential-named keys. A password written in
+  plain prose is not recognized.
 - MCP and CLI workstream listings project redacted text: credential-like
   assignments, short inline secrets, and sensitive command options are replaced
   with `[REDACTED]` in returned fields (and CLI `--json` envelope `project`),

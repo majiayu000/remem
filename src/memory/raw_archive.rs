@@ -1,8 +1,10 @@
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 
+mod redaction;
 mod session_labels;
 mod sessions;
+pub(crate) use redaction::redact_archived_text;
 #[cfg(test)]
 pub(crate) use sessions::RawSessionListing;
 pub(crate) use sessions::{
@@ -596,7 +598,7 @@ pub fn search_raw_messages(conn: &Connection, req: &RawSearchRequest) -> Result<
                 session_id: row.get(1)?,
                 project: row.get(2)?,
                 role: row.get(3)?,
-                content: row.get(4)?,
+                content: redact_archived_text(&row.get::<_, String>(4)?),
                 source: row.get(5)?,
                 branch: row.get(6)?,
                 cwd: row.get(7)?,

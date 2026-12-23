@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.25] - Unreleased
+
+### Security
+
+- Redact credentials in the tool summaries written to `remem.log`. The database copy was already redacted, but the plaintext log kept values such as `OPENAI_API_KEY=...` from Bash commands.
+- Redact recognizable credentials when raw archive text is returned by `remem raw`, `remem search`, MCP and the REST API. Stored rows are unchanged, and commit hashes, UUIDs and ordinary prose stay readable.
+
 ## [0.7.24] - Unreleased
 
 ### Fixed

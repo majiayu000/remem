@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use super::raw_archive::RawMessage;
+use super::raw_archive::{redact_archived_text, RawMessage};
 
 mod session_snapshot;
 
@@ -355,7 +355,7 @@ fn map_raw_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<RawMessage> {
         session_id: row.get(1)?,
         project: row.get(2)?,
         role: row.get(3)?,
-        content: row.get(4)?,
+        content: redact_archived_text(&row.get::<_, String>(4)?),
         source: row.get(5)?,
         branch: row.get(6)?,
         cwd: row.get(7)?,

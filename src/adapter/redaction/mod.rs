@@ -175,6 +175,21 @@ pub(crate) fn redact_projected_project_text(text: &str) -> String {
     redact_projected_sensitive_text_with_options(text, true)
 }
 
+/// Redact a tool summary before it is written to the plaintext log.
+///
+/// Paths stay readable, but only as single tokens: a command line that starts
+/// with a path (`./deploy.sh <token>`) is not a project identifier.
+pub(crate) fn redact_log_summary(text: &str) -> String {
+    redact_inline_sensitive_assignments(text)
+        .lines()
+        .map(|line| match split_sensitive_assignment(line) {
+            Some((prefix, value)) => redact_assignment_keeping_suffix(prefix, value),
+            None => redact_tokens(line, true, true),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn redact_projected_sensitive_text_with_options(
     text: &str,
     preserve_filesystem_paths: bool,

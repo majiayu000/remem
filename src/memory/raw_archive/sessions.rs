@@ -4,9 +4,11 @@ use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
 
-use super::{ROLE_ASSISTANT, ROLE_USER};
+use super::{redact_archived_text, ROLE_ASSISTANT, ROLE_USER};
 
 const SAMPLE_PREVIEW_CHARS: usize = 200;
+/// Read past the preview so a credential cut by its end is still recognized.
+const SAMPLE_REDACTION_CHARS: usize = SAMPLE_PREVIEW_CHARS + 512;
 
 #[derive(Debug, Clone, Default)]
 pub struct RawSessionQuery {
@@ -341,10 +343,16 @@ pub(crate) fn list_sessions_with_exclusions(
                 .map(|row_id| {
                     sample_statement
                         .query_row(
-                            rusqlite::params![row_id, SAMPLE_PREVIEW_CHARS as i64],
+                            rusqlite::params![row_id, SAMPLE_REDACTION_CHARS as i64],
                             |row| row.get::<_, String>(0),
                         )
                         .optional()?
+                        .map(|text| {
+                            redact_archived_text(&text)
+                                .chars()
+                                .take(SAMPLE_PREVIEW_CHARS)
+                                .collect::<String>()
+                        })
                         .with_context(|| format!("raw session sample row {row_id} is missing"))
                 })
                 .collect::<Result<Vec<_>>>()?;

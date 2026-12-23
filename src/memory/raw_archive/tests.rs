@@ -775,3 +775,6 @@ mod session_contract;
 
 #[path = "tests/search_plan.rs"]
 mod search_plan;
+
+#[path = "tests/recall_redaction.rs"]
+mod recall_redaction;

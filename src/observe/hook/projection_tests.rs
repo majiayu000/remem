@@ -5,6 +5,57 @@ use super::super::spill::{spill_capture_event, SPILL_REASON_CAPTURE_PERSISTENCE_
 use super::observe_input;
 
 #[tokio::test]
+async fn observe_log_redacts_credentials_and_keeps_file_paths() -> anyhow::Result<()> {
+    let _test_dir = ScopedTestDataDir::new("observe-log-redaction");
+    drop(db::open_db()?);
+    for (tool_name, tool_input) in [
+        (
+            "Bash",
+            serde_json::json!({
+                "command": "OPENAI_API_KEY=sk-testFAKE1234567890abcdef ./deploy.sh"
+            }),
+        ),
+        (
+            "Bash",
+            serde_json::json!({
+                "command": "set -e\n./deploy.sh ghp_FAKE1234567890abcdef1234"
+            }),
+        ),
+        (
+            "Bash",
+            serde_json::json!({ "command": "deployer AKIAIOSFODNN7EXAMPLE" }),
+        ),
+        (
+            "Edit",
+            serde_json::json!({
+                "file_path": "/tmp/remem/src/observe/hook/projection_tests_v2.rs",
+                "old_string": "a",
+                "new_string": "b"
+            }),
+        ),
+    ] {
+        let input = serde_json::json!({
+            "session_id": "sess-log-redaction",
+            "cwd": "/tmp/remem",
+            "tool_name": tool_name,
+            "tool_input": tool_input,
+            "tool_response": {"exitCode": 0}
+        })
+        .to_string();
+        observe_input(&input, Some("claude-code")).await?;
+    }
+
+    let log = std::fs::read_to_string(db::data_dir().join("remem.log"))?;
+    assert!(!log.contains("sk-testFAKE"), "{log}");
+    assert!(!log.contains("ghp_FAKE"), "{log}");
+    assert!(!log.contains("AKIAIOS"), "{log}");
+    assert!(log.contains("OPENAI_API_KEY=[REDACTED]"), "{log}");
+    assert!(log.contains("./deploy.sh [REDACTED]"), "{log}");
+    assert!(log.contains("projection_tests_v2.rs"), "{log}");
+    Ok(())
+}
+
+#[tokio::test]
 async fn observe_spills_projection_failure_and_replays_capture_once() -> anyhow::Result<()> {
     let _test_dir = ScopedTestDataDir::new("observe-persist-failure-spill");
     let failing_input = serde_json::json!({
