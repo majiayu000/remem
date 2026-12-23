@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.26] - Unreleased
+
+### Security
+
+- Redact credentials before shortening tool summaries. A credential that crossed the length limit lost its tail, no longer matched the redaction rules, and left its first characters in `remem.log` and in the stored summary or stderr excerpt.
+
 ## [0.7.25] - Unreleased
 
 ### Security
