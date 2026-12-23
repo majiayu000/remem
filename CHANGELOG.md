@@ -1,26 +1,26 @@
 # Changelog
 
-## [0.7.25] - Unreleased
+## [0.7.25] - 2026-12-23
 
 ### Security
 
 - Redact credentials in the tool summaries written to `remem.log`. The database copy was already redacted, but the plaintext log kept values such as `OPENAI_API_KEY=...` from Bash commands.
 - Redact recognizable credentials when raw archive text is returned by `remem raw`, `remem search`, MCP and the REST API. Stored rows are unchanged, and commit hashes, UUIDs and ordinary prose stay readable.
 
-## [0.7.24] - Unreleased
+## [0.7.24] - Not published (shipped in 0.7.25)
 
 ### Fixed
 
 - Count today's activity in `remem status` from local midnight instead of midnight UTC.
 
-## [0.7.23] - Unreleased
+## [0.7.23] - Not published (shipped in 0.7.25)
 
 ### Fixed
 
 - Classify Bash by its command when available so URLs printed by local tools do not block a candidate. GitHub CLI reads count as external.
 - Report a stalled promotion funnel and the most frequent reason in `remem doctor` when fewer than 1% of at least 100 candidates reach memory.
 
-## [0.7.22] - Unreleased
+## [0.7.22] - Not published (shipped in 0.7.25)
 
 ### Dependencies
 
