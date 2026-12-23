@@ -16,6 +16,16 @@ async fn observe_log_redacts_credentials_and_keeps_file_paths() -> anyhow::Resul
             }),
         ),
         (
+            "Bash",
+            serde_json::json!({
+                "command": "set -e\n./deploy.sh ghp_FAKE1234567890abcdef1234"
+            }),
+        ),
+        (
+            "Bash",
+            serde_json::json!({ "command": "deployer AKIAIOSFODNN7EXAMPLE" }),
+        ),
+        (
             "Edit",
             serde_json::json!({
                 "file_path": "/tmp/remem/src/observe/hook/projection_tests_v2.rs",
@@ -37,7 +47,10 @@ async fn observe_log_redacts_credentials_and_keeps_file_paths() -> anyhow::Resul
 
     let log = std::fs::read_to_string(db::data_dir().join("remem.log"))?;
     assert!(!log.contains("sk-testFAKE"), "{log}");
+    assert!(!log.contains("ghp_FAKE"), "{log}");
+    assert!(!log.contains("AKIAIOS"), "{log}");
     assert!(log.contains("OPENAI_API_KEY=[REDACTED]"), "{log}");
+    assert!(log.contains("./deploy.sh [REDACTED]"), "{log}");
     assert!(log.contains("projection_tests_v2.rs"), "{log}");
     Ok(())
 }

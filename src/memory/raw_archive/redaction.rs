@@ -21,20 +21,22 @@ struct Rule {
 static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     [
         (
-            r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
+            r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\z)",
             "[REDACTED]",
         ),
-        // Tokens with a vendor prefix, and signed JWTs.
+        // Tokens with a vendor prefix, and signed JWTs. The boundary is ASCII so
+        // a token written directly after Chinese text is still recognized.
         (
-            r"\b(?:sk-[A-Za-z0-9_-]{16,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abeprs]-[A-Za-z0-9-]{10,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})",
+            r"(?-u:\b)(?:sk-[A-Za-z0-9_-]{16,}|[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|gh[opsur]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{16,}|xox[abeprs]-[A-Za-z0-9-]{10,}|(?:npm|hf)_[A-Za-z0-9]{30,}|(?:AKIA|ASIA)[0-9A-Z]{16}|AIza[A-Za-z0-9_-]{30,}|eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})",
             "[REDACTED]",
         ),
         (
-            r"(?i)\b(bearer|basic)([ \t]+)[A-Za-z0-9._~+/=-]{16,}",
+            r"(?i)(?-u:\b)(bearer|basic)([ \t]+)[A-Za-z0-9._~+/=-]{16,}",
             "${1}${2}[REDACTED]",
         ),
+        // The password runs to the last `@`, so an unescaped `@` stays inside it.
         (
-            r"([A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:)[^\s/@]+@",
+            r#"([A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]*:)[^\s/"'`<>]+@"#,
             "${1}[REDACTED]@",
         ),
     ]
@@ -47,10 +49,22 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
 });
 
 /// Key, separator and value of an assignment to a credential-named key, such as
-/// `OPENAI_API_KEY=…`, `"client_secret": "…"` or `--password …`.
+/// `OPENAI_API_KEY=…`, `"client_secret": "…"` or `--password …`. Quotes may be
+/// escaped, as in JSON pasted inside a string. A quoted value runs to its
+/// closing quote, so spaces and punctuation do not cut it short.
 static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)((?:--|\b)[a-z0-9_-]*(?:api[_-]?key|token|secret|password|passwd|access[_-]?key|private[_-]?key)["'`]?)([ \t]*[=:][ \t]*|[ \t]+)(["'`]?)([^\s"'`,;&|]{6,})"#,
+        r#"(?ix)
+        (?P<key>
+            (?: (?:--|(?-u:\b)) [a-z0-9_-]*
+                (?: (?:api|access|secret|private|signing|encryption|auth)[_-]?key
+                  | token | secret | password | passwd | passphrase )
+              | 密码 | 口令 | 密钥 )
+            \\*["'`]?
+        )
+        (?P<separator> [\ \t]* (?: := | => | [=:：] ) [\ \t]* | [\ \t]+ )
+        (?: (?P<quoted> \\*"[^"\n]{6,}" | \\*'[^'\n]{6,}' | \\*`[^`\n]{6,}` )
+          | (?P<open> \\*["'`]? ) (?P<value> [^\s"'`,;&|]{6,} ) )"#,
     )
     .expect("archive assignment pattern should compile")
 });
@@ -64,18 +78,32 @@ pub(crate) fn redact_archived_text(text: &str) -> String {
         }
     }
     ASSIGNMENT
-        .replace_all(&current, |caps: &regex::Captures<'_>| {
-            let (key, separator, quote, value) = (&caps[1], &caps[2], &caps[3], &caps[4]);
-            if is_credential_assignment(key, separator, value) {
-                format!("{key}{separator}{quote}{MARKER}")
-            } else {
-                caps[0].to_string()
-            }
-        })
+        .replace_all(&current, redact_assignment)
         .into_owned()
 }
 
-fn is_credential_assignment(key: &str, separator: &str, value: &str) -> bool {
+fn redact_assignment(caps: &regex::Captures<'_>) -> String {
+    let (key, separator) = (&caps["key"], &caps["separator"]);
+    let (open, value, close) = match caps.name("quoted") {
+        Some(quoted) => split_quoted(quoted.as_str()),
+        None => (&caps["open"], &caps["value"], ""),
+    };
+    if is_credential_assignment(key, separator, value, !close.is_empty()) {
+        format!("{key}{separator}{open}{MARKER}{close}")
+    } else {
+        caps[0].to_string()
+    }
+}
+
+/// Split `"value"` or `\"value\"` into its opening quote, value and closing quote.
+fn split_quoted(quoted: &str) -> (&str, &str, &str) {
+    let open_len = quoted.len() - quoted.trim_start_matches('\\').len() + 1;
+    let (open, rest) = quoted.split_at(open_len);
+    let value = rest[..rest.len() - 1].trim_end_matches('\\');
+    (open, value, &rest[value.len()..])
+}
+
+fn is_credential_assignment(key: &str, separator: &str, value: &str, quoted: bool) -> bool {
     // References and already redacted values carry no secret.
     if value.starts_with(['$', '<', '{', '[', '(']) {
         return false;
@@ -84,13 +112,22 @@ fn is_credential_assignment(key: &str, separator: &str, value: &str) -> bool {
     if separator.trim().is_empty() && !key.starts_with("--") {
         return false;
     }
+    let shell_style = separator == "=";
+    if quoted {
+        // A quoted literal is a value, not a type or an expression. Outside
+        // `KEY="…"`, leave short words and phrases such as `"field is required"`.
+        return shell_style
+            || has_letter_and_digit(value)
+            || (value.len() >= 8 && value.is_ascii() && !value.contains(' '));
+    }
     // `KEY=value` without spaces is how shells and env files set credentials.
     // Elsewhere (`token: String`, `password = required`) ask for a digit too.
-    let shell_style = separator == "=" && !value.contains(['(', '.']);
-    shell_style
-        || (value.chars().any(|ch| ch.is_ascii_digit())
-            && value.chars().any(|ch| ch.is_ascii_alphabetic())
-            && !value.contains('('))
+    (shell_style && !value.contains(['(', '.']))
+        || (has_letter_and_digit(value) && !value.contains('('))
+}
+
+fn has_letter_and_digit(value: &str) -> bool {
+    value.chars().any(|ch| ch.is_ascii_digit()) && value.chars().any(|ch| ch.is_ascii_alphabetic())
 }
 
 #[cfg(test)]
@@ -119,6 +156,24 @@ mod tests {
                 "-----BEGIN RSA PRIVATE KEY-----\nMIIabc\n-----END RSA PRIVATE KEY-----",
                 "MIIabc",
             ),
+            (
+                "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYabc\n-----END PGP PRIVATE KEY BLOCK-----",
+                "lQOYabc",
+            ),
+            ("密钥sk-testFAKE1234567890abcdef不要提交", "sk-testFAKE"),
+            ("设置OPENAI_API_KEY=abc123xyz", "abc123xyz"),
+            ("数据库密码：hunter2pass", "hunter2pass"),
+            ("SECRET_KEY=hunterpass", "hunterpass"),
+            (
+                concat!("stripe sk_", "live_FAKEFAKEFAKEFAKE1234"),
+                "FAKEFAKE",
+            ),
+            (r#"DB_PASSWORD="p@ss, word;tail" ./run"#, "tail"),
+            ("PASSWORD='abc123;def456'", "def456"),
+            (r#""password": "hunterpass""#, "hunterpass"),
+            (r#"password := "hunter2pass""#, "hunter2pass"),
+            (r#"{\"api_key\": \"abc123def456\"}"#, "abc123def456"),
+            ("postgres://app:p@sstail@db.internal/app", "sstail"),
         ] {
             let output = redact_archived_text(input);
             assert!(!output.contains(secret), "{input} -> {output}");
@@ -139,6 +194,10 @@ mod tests {
             "set OPENAI_API_KEY=$KEY or api_key: <your-key-1>",
             "see https://example.com/a?b=c#L10\n\n  indented line\n",
             "use scikit sk-learn for this",
+            r#"password: "field is required", token: "string""#,
+            "http://localhost:3000/ and me@example.com",
+            r#"["http://localhost:3000","me@example.com"]"#,
+            "密码：请联系管理员重置",
         ] {
             assert_eq!(redact_archived_text(input), input);
         }
@@ -149,6 +208,10 @@ mod tests {
         assert_eq!(
             redact_archived_text("run API_KEY=abc123xyz ./deploy.sh --region us"),
             "run API_KEY=[REDACTED] ./deploy.sh --region us"
+        );
+        assert_eq!(
+            redact_archived_text(r#"{\"token\": \"abc 123\", \"name\": \"app\"} next"#),
+            r#"{\"token\": \"[REDACTED]\", \"name\": \"app\"} next"#
         );
     }
 }

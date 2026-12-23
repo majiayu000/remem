@@ -191,14 +191,16 @@ fn record_observed_event(
         return Ok(capture_event_id);
     }
 
+    // The log is plaintext, so it needs the redaction the database gets, plus
+    // the vendor token formats that only the archive rules know.
+    let logged_summary = crate::memory::raw_archive::redact_archived_text(
+        &crate::adapter::common::redact_log_summary(&summary.summary),
+    );
     crate::log::info(
         "observe",
         &format!(
-            "EVENT {} project={} tool={}",
-            // The log is plaintext, so it needs the redaction the database gets.
-            crate::adapter::common::redact_projected_project_text(&summary.summary),
-            event.project,
-            event.tool_name
+            "EVENT {logged_summary} project={} tool={}",
+            event.project, event.tool_name
         ),
     );
 
