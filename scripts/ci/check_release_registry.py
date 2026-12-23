@@ -10,6 +10,10 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
+# npm has taken about 75 seconds to serve a version it had already accepted.
+WAIT_TIMEOUT_SECONDS = 300
+WAIT_INTERVAL_SECONDS = 5
+
 
 def published(channel, manifest):
     name, version = manifest["name"], manifest["version"]
@@ -41,6 +45,34 @@ def published(channel, manifest):
     return True
 
 
+def is_transient(error):
+    if isinstance(error, HTTPError):
+        return error.code == 429 or error.code >= 500
+    return True
+
+
+def wait_until_published(channel, manifest):
+    """Poll until the version is served; a mismatched record or other HTTP error fails at once."""
+    label = f"{manifest['name']}@{manifest['version']}"
+    print(f"Waiting up to {WAIT_TIMEOUT_SECONDS}s for {label} on {channel}", file=sys.stderr, flush=True)
+    deadline = time.monotonic() + WAIT_TIMEOUT_SECONDS
+    while True:
+        try:
+            if published(channel, manifest):
+                return
+            reason = "version not found"
+        except OSError as error:
+            if not is_transient(error):
+                raise
+            reason = str(error)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise ValueError(
+                f"{label} is unavailable on {channel} after {WAIT_TIMEOUT_SECONDS}s (last result: {reason})"
+            )
+        time.sleep(min(WAIT_INTERVAL_SECONDS, remaining))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("channel", choices=("npm", "mcp"))
@@ -49,16 +81,11 @@ def main():
     args = parser.parse_args()
     try:
         manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
-        attempts = 6 if args.wait else 1
-        for attempt in range(attempts):
-            if published(args.channel, manifest):
-                print("true")
-                return 0
-            if attempt + 1 < attempts:
-                time.sleep(3)
         if args.wait:
-            raise ValueError(f"{manifest['name']}@{manifest['version']} is unavailable on {args.channel}")
-        print("false")
+            wait_until_published(args.channel, manifest)
+            print("true")
+        else:
+            print("true" if published(args.channel, manifest) else "false")
         return 0
     except (KeyError, OSError, ValueError) as error:
         print(f"Registry check failed: {error}", file=sys.stderr)
