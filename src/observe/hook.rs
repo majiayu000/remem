@@ -195,7 +195,10 @@ fn record_observed_event(
         "observe",
         &format!(
             "EVENT {} project={} tool={}",
-            summary.summary, event.project, event.tool_name
+            // The log is plaintext, so it needs the redaction the database gets.
+            crate::adapter::common::redact_projected_project_text(&summary.summary),
+            event.project,
+            event.tool_name
         ),
     );
 
