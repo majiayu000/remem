@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 import check_release_registry
 import surface_lifecycle_release
@@ -143,6 +144,88 @@ def check_distribution_channels() -> None:
             die("a different npm version cannot satisfy the MCP Registry check")
 
 
+def run_registry_check(channel: str, manifest: dict, responses: list, wait: bool) -> tuple[int, str, str, int, float]:
+    """Run the registry CLI on a fake clock; the last response repeats forever."""
+    clock = 0.0
+    calls = 0
+
+    def fake_sleep(seconds: float) -> None:
+        nonlocal clock
+        clock += seconds
+
+    def fake_urlopen(request, timeout):
+        nonlocal calls
+        response = responses[min(calls, len(responses) - 1)]
+        calls += 1
+        if isinstance(response, int):
+            raise HTTPError(request.full_url, response, "fixture", None, None)
+        if isinstance(response, Exception):
+            raise response
+        return io.StringIO(json.dumps(response))
+
+    stdout, stderr = io.StringIO(), io.StringIO()
+    with tempfile.TemporaryDirectory() as raw_tmp:
+        path = Path(raw_tmp) / "manifest.json"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        argv = ["check_release_registry.py", channel, str(path)] + (["--wait"] if wait else [])
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(check_release_registry, "urlopen", side_effect=fake_urlopen),
+            patch.object(check_release_registry.time, "sleep", side_effect=fake_sleep),
+            patch.object(check_release_registry.time, "monotonic", side_effect=lambda: clock),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code = check_release_registry.main()
+    return code, stdout.getvalue().strip(), stderr.getvalue(), calls, clock
+
+
+def check_registry_wait() -> None:
+    npm = {"name": "@remem-ai/remem", "version": "1.2.3"}
+    server = {
+        "name": "io.github.majiayu000/remem",
+        "version": "1.2.3",
+        "packages": [{"registryType": "npm", "identifier": npm["name"], "version": npm["version"]}],
+    }
+    wrong_server = {**server, "packages": [{**server["packages"][0], "version": "1.2.2"}]}
+    limit = check_release_registry.WAIT_TIMEOUT_SECONDS
+    for channel, manifest, record, wrong in (
+        ("npm", npm, npm, {**npm, "version": "1.2.2"}),
+        ("mcp", server, {"server": server}, {"server": wrong_server}),
+    ):
+        # (case, wait, responses, exit code, stdout, request count, elapsed seconds); None skips a check.
+        cases = [
+            ("no wait, published", False, [record], 0, "true", 1, 0),
+            ("no wait, missing", False, [404, record], 0, "false", 1, 0),
+            ("no wait, server error", False, [503, record], 1, "", 1, 0),
+            ("no wait, mismatch", False, [wrong, record], 1, "", 1, 0),
+            ("already published", True, [record], 0, "true", 1, 0),
+            ("75s propagation delay", True, [404] * 15 + [record], 0, "true", 16, 75),
+            ("transient errors", True, [503, 429, URLError("reset"), TimeoutError("slow"), record], 0, "true", 5, 20),
+            ("mismatch", True, [wrong, record], 1, "", 1, 0),
+            ("mismatch after 404", True, [404, wrong, record], 1, "", 2, 5),
+            ("forbidden", True, [403, record], 1, "", 1, 0),
+            ("never published", True, [404], 1, "", None, limit),
+            ("registry down", True, [503], 1, "", None, limit),
+        ]
+        for case, wait, responses, *expected in cases:
+            code, stdout, stderr, calls, elapsed = run_registry_check(channel, manifest, responses, wait)
+            actual = [code, stdout, calls if expected[2] is not None else None, elapsed]
+            if actual != expected:
+                die(f"registry check {channel}/{case}: expected {expected}, got {actual}\nstderr:\n{stderr}")
+            if elapsed == limit and f"unavailable on {channel} after {limit}s" not in stderr:
+                die(f"registry check {channel}/{case} must report the timeout, got:\n{stderr}")
+
+    text = RELEASE.read_text(encoding="utf-8")
+    for command in (
+        "npm npm/remem/package.json --wait",
+        "npm plugins/dsh-remem/package.json --wait",
+        "mcp server.json --wait",
+    ):
+        if f"check_release_registry.py {command}\n" not in text:
+            die(f"release workflow must confirm publication with {command!r}")
+
+
 def git_init(path: Path) -> None:
     require_ok(["git", "init", "-b", "main"], path)
     require_ok(["git", "config", "user.email", "ci@example.invalid"], path)
@@ -269,6 +352,7 @@ def main() -> int:
         die("git is required")
     check_workflow_text()
     check_distribution_channels()
+    check_registry_wait()
     check_tag_state_script()
     check_surface_release_verifier()
     print("release workflow check: ok")
