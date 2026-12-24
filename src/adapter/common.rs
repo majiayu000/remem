@@ -1,18 +1,18 @@
 use serde::Deserialize;
 
-use super::redaction::redact_and_truncate;
 #[cfg(test)]
 use super::redaction::{
     hook_payload_preview_redaction_input, redact_token,
     HOOK_PAYLOAD_PREVIEW_REDACTION_LOOKAHEAD_BYTES,
 };
+use super::redaction::{redact_and_truncate, redact_log_summary};
 pub(crate) use super::redaction::{
-    redact_hook_payload_preview, redact_log_summary, redact_projected_project_text,
-    redact_projected_sensitive_text, redact_sensitive_text, redact_sensitive_value,
-    redact_structured_sensitive_text,
+    redact_hook_payload_preview, redact_projected_project_text, redact_projected_sensitive_text,
+    redact_sensitive_text, redact_sensitive_value, redact_structured_sensitive_text,
 };
 use crate::adapter::{EventSummary, ParsedHookEvent};
 use crate::db;
+use crate::memory::raw_archive::redact_archived_text;
 use crate::observe::short_path;
 
 #[cfg(test)]
@@ -390,12 +390,32 @@ pub(crate) fn event_summary(
         "Edit" => file_event(input, "file_path", "file_edit", "Edit "),
         "Write" => file_event(input, "file_path", "file_create", "Create "),
         "NotebookEdit" => notebook_event(input),
-        "Bash" => bash_event(input, response),
+        // The stored label only drops recognizable credentials, so ordinary
+        // commands and paths stay as they were typed.
+        "Bash" => bash_event(input, response, redact_archived_text),
         "Grep" => grep_event(input),
         "Glob" => glob_event(input),
-        "Agent" | "Task" => agent_event(input),
+        "Agent" | "Task" => agent_event(input, redact_archived_text),
         _ => None,
     }
+}
+
+/// Render an event for the plaintext log.
+///
+/// The log rules are stricter than the stored label's. They have to see the
+/// whole command or description, because the stored label may already have cut
+/// a value they would recognize. Hosts with their own event types write labels
+/// that carry no tool input.
+pub(crate) fn event_log_summary(event: &ParsedHookEvent, summary: &EventSummary) -> String {
+    let relabeled = match summary.event_type.as_str() {
+        "bash" => bash_event(&event.tool_input, &event.tool_response, redact_log_summary),
+        "agent" => agent_event(&event.tool_input, redact_log_summary),
+        _ => None,
+    };
+    relabeled.map_or_else(
+        || redact_log_summary(&summary.summary),
+        |relabeled| relabeled.summary,
+    )
 }
 
 fn file_event(
@@ -432,6 +452,7 @@ fn notebook_event(input: &Option<serde_json::Value>) -> Option<EventSummary> {
 fn bash_event(
     input: &Option<serde_json::Value>,
     response: &Option<serde_json::Value>,
+    redact_label: fn(&str) -> String,
 ) -> Option<EventSummary> {
     let command = input.as_ref()?.get("command")?.as_str()?;
     let is_search = is_search_tool_input("Bash", input);
@@ -449,7 +470,7 @@ fn bash_event(
                 if is_search {
                     redact_and_truncate(stderr, SEARCH_RESPONSE_PREVIEW_BYTES)
                 } else {
-                    db::truncate_str(stderr, 500).to_string()
+                    db::truncate_str(&redact_archived_text(stderr), 500).to_string()
                 }
             })
     } else {
@@ -463,7 +484,7 @@ fn bash_event(
     let command_label = if is_search {
         redact_and_truncate(command.trim(), 60)
     } else {
-        db::truncate_str(command.trim(), 60).to_string()
+        db::truncate_str(&redact_label(command.trim()), 60).to_string()
     };
 
     Some(EventSummary {
@@ -506,7 +527,10 @@ fn glob_event(input: &Option<serde_json::Value>) -> Option<EventSummary> {
     })
 }
 
-fn agent_event(input: &Option<serde_json::Value>) -> Option<EventSummary> {
+fn agent_event(
+    input: &Option<serde_json::Value>,
+    redact_label: fn(&str) -> String,
+) -> Option<EventSummary> {
     let desc = input
         .as_ref()
         .and_then(|value| value.get("description").or_else(|| value.get("prompt")))
@@ -514,7 +538,7 @@ fn agent_event(input: &Option<serde_json::Value>) -> Option<EventSummary> {
         .unwrap_or("agent task");
     Some(EventSummary {
         event_type: "agent".into(),
-        summary: format!("Agent: {}", db::truncate_str(desc, 80)),
+        summary: format!("Agent: {}", db::truncate_str(&redact_label(desc), 80)),
         detail: None,
         files_json: None,
         exit_code: None,

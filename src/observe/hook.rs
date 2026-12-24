@@ -191,11 +191,7 @@ fn record_observed_event(
         return Ok(capture_event_id);
     }
 
-    // The log is plaintext, so it needs the redaction the database gets, plus
-    // the vendor token formats that only the archive rules know.
-    let logged_summary = crate::memory::raw_archive::redact_archived_text(
-        &crate::adapter::common::redact_log_summary(&summary.summary),
-    );
+    let logged_summary = crate::adapter::common::event_log_summary(event, summary);
     crate::log::info(
         "observe",
         &format!(

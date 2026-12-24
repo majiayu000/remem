@@ -55,6 +55,192 @@ async fn observe_log_redacts_credentials_and_keeps_file_paths() -> anyhow::Resul
     Ok(())
 }
 
+/// The `EVENT` lines of `remem.log`, without migration and git diagnostics.
+fn logged_events() -> anyhow::Result<String> {
+    let log = std::fs::read_to_string(db::data_dir().join("remem.log"))?;
+    Ok(log
+        .lines()
+        .filter(|line| line.contains(" EVENT "))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+const BOUNDARY_SECRETS: [(&str, &str); 4] = [
+    ("", "ghp_FAKE1234567890abcdef1234"),
+    ("", "sk-testFAKE1234567890abcdef"),
+    ("", "AKIAIOSFODNN7EXAMPLE"),
+    ("API_KEY=", "vQ7hunterFAKEpass42"),
+];
+
+/// Record one Claude Code tool call and return its stored summary and detail.
+fn record_tool_call(
+    conn: &rusqlite::Connection,
+    event_id: &str,
+    tool_name: &str,
+    tool_input: serde_json::Value,
+    tool_response: serde_json::Value,
+) -> anyhow::Result<(String, String)> {
+    let payload = serde_json::json!({
+        "session_id": "sess-log-boundary", "cwd": "/tmp/remem",
+        "tool_name": tool_name, "tool_input": tool_input, "tool_response": tool_response
+    });
+    let (adapter, event) =
+        super::detect_adapter_for_host(&payload.to_string(), Some("claude-code"))
+            .expect("Claude Code input should be recognized");
+    let summary = adapter
+        .classify_event(&event)
+        .expect("tool call should have a summary");
+    super::record_observed_event_with_id(conn, adapter.name(), event_id, &event, &summary, &[])?;
+    Ok((summary.summary, summary.detail.unwrap_or_default()))
+}
+
+fn assert_no_fragment(text: &str, secret: &str, context: &str) {
+    for start in 0..=secret.len() - 4 {
+        let fragment = &secret[start..start + 4];
+        assert!(
+            !text.contains(fragment),
+            "{context}: {fragment:?} in {text}"
+        );
+    }
+}
+
+#[test]
+fn observe_log_has_no_secret_fragment_at_any_truncation_offset() -> anyhow::Result<()> {
+    let _test_dir = ScopedTestDataDir::new("observe-log-boundary");
+    let conn = rusqlite::Connection::open_in_memory()?;
+    crate::migrate::run_migrations(&conn)?;
+    let ok = serde_json::json!({"exitCode": 0});
+    for (index, (key, secret)) in BOUNDARY_SECRETS.into_iter().enumerate() {
+        // The labels are cut at 40, 60 or 80 bytes, so this range moves the
+        // secret from fully inside each label to fully outside it.
+        for pad in 0..=80 {
+            let text = format!("{} {key}{secret} --region us", "x".repeat(pad));
+            for (tool_name, tool_input) in [
+                (
+                    "Bash",
+                    serde_json::json!({"command": format!("run {text}")}),
+                ),
+                (
+                    "Bash",
+                    serde_json::json!({"command": format!("rg {text} src/lib.rs")}),
+                ),
+                ("Agent", serde_json::json!({ "description": text })),
+                ("Grep", serde_json::json!({"pattern": text, "path": "src"})),
+                ("Glob", serde_json::json!({ "pattern": text })),
+            ] {
+                let context = format!("{tool_name} {key}{secret} pad={pad}");
+                let event_id = format!("{index}-{pad}-{tool_name}-{tool_input}");
+                let (summary, _) =
+                    record_tool_call(&conn, &event_id, tool_name, tool_input, ok.clone())?;
+                assert_no_fragment(&summary, secret, &context);
+            }
+        }
+    }
+
+    let log = logged_events()?;
+    assert_eq!(log.lines().count(), 4 * 81 * 5);
+    for (_, secret) in BOUNDARY_SECRETS {
+        assert_no_fragment(&log, secret, "remem.log");
+    }
+    Ok(())
+}
+
+#[test]
+fn observe_log_redacts_log_only_shapes_before_truncation() -> anyhow::Result<()> {
+    let _test_dir = ScopedTestDataDir::new("observe-log-only-shapes");
+    let conn = rusqlite::Connection::open_in_memory()?;
+    crate::migrate::run_migrations(&conn)?;
+    // Only the log rules recognize these, and only while they are whole.
+    for (index, (prefix, secret)) in [
+        ("", "9fQ2mZ7LkT4vB8sWc3Xy6RdN1pHjG5uE0aKo"),
+        ("https://", "u7hTqL2w@git.example.com/app"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for pad in 0..=80 {
+            // A leading assignment must not exempt the rest of the command.
+            let command = format!("API_KEY=short {} {prefix}{secret}", "x".repeat(pad));
+            for (tool_name, field) in [("Bash", "command"), ("Agent", "prompt")] {
+                record_tool_call(
+                    &conn,
+                    &format!("{index}-{pad}-{tool_name}"),
+                    tool_name,
+                    serde_json::json!({ field: command }),
+                    serde_json::json!({"exitCode": 0}),
+                )?;
+            }
+        }
+    }
+    let log = logged_events()?;
+    assert_eq!(log.lines().count(), 2 * 81 * 2);
+    assert_no_fragment(&log, "9fQ2mZ7LkT4vB8sWc3Xy6RdN1pHjG5uE0aKo", "remem.log");
+    assert_no_fragment(&log, "u7hTqL2w", "remem.log");
+    Ok(())
+}
+
+#[test]
+fn stored_stderr_has_no_secret_fragment_at_the_truncation_offset() -> anyhow::Result<()> {
+    let _test_dir = ScopedTestDataDir::new("observe-stderr-boundary");
+    let conn = rusqlite::Connection::open_in_memory()?;
+    crate::migrate::run_migrations(&conn)?;
+    for (index, (key, secret)) in BOUNDARY_SECRETS.into_iter().enumerate() {
+        for pad in 460..=500 {
+            let stderr = format!("{} {key}{secret} denied", "x".repeat(pad));
+            let (_, detail) = record_tool_call(
+                &conn,
+                &format!("{index}-{pad}"),
+                "Bash",
+                serde_json::json!({"command": "./deploy.sh"}),
+                serde_json::json!({"exitCode": 1, "stderr": stderr}),
+            )?;
+            assert!(detail.starts_with("xxxx"), "{detail}");
+            assert_no_fragment(&detail, secret, &format!("stderr {key}{secret} pad={pad}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn stored_summaries_keep_ordinary_commands_verbatim() -> anyhow::Result<()> {
+    let _test_dir = ScopedTestDataDir::new("observe-summary-readable");
+    let conn = rusqlite::Connection::open_in_memory()?;
+    crate::migrate::run_migrations(&conn)?;
+    for (index, command) in [
+        "git push -u origin fix/redact-before-truncate",
+        "docker run --user 1000 app:1.2.3",
+        "git checkout 87da39b7c0ffee1234567890abcdef1234567890",
+        "cargo test --lib observe::hook::projection_tests_v2::case",
+        "python3 /srv/app2/releases/2026-12-24/scripts/migrate_v2.py",
+        "OPENAI_API_KEY=$KEY ./deploy.sh",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (summary, _) = record_tool_call(
+            &conn,
+            &format!("readable-{index}"),
+            "Bash",
+            serde_json::json!({ "command": command }),
+            serde_json::json!({"exitCode": 0}),
+        )?;
+        assert_eq!(summary, format!("Run `{command}` (exit 0)"));
+        let stored: String = conn.query_row(
+            "SELECT summary FROM events ORDER BY id DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(stored, summary);
+    }
+
+    let log = std::fs::read_to_string(db::data_dir().join("remem.log"))?;
+    assert!(
+        log.contains("/srv/app2/releases/2026-12-24/scripts/migrate_v2.py"),
+        "{log}"
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn observe_spills_projection_failure_and_replays_capture_once() -> anyhow::Result<()> {
     let _test_dir = ScopedTestDataDir::new("observe-persist-failure-spill");

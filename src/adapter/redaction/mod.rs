@@ -1,6 +1,7 @@
 //! Shared redaction for hook capture previews and MCP/CLI projections.
 
 use crate::db;
+use crate::memory::raw_archive::redact_archived_text;
 use serde::ser::SerializeMap;
 use serde::Serialize;
 
@@ -21,8 +22,10 @@ pub(crate) fn redact_token(token: &str) -> String {
 
 pub(crate) const HOOK_PAYLOAD_PREVIEW_REDACTION_LOOKAHEAD_BYTES: usize = 4 * 1024;
 
+/// Redact before cutting: a credential that loses its tail to the limit no
+/// longer matches any rule, so its first characters would be kept.
 pub(crate) fn redact_and_truncate(text: &str, max_bytes: usize) -> String {
-    let redacted = redact_sensitive_text(text);
+    let redacted = redact_archived_text(&redact_sensitive_text(text));
     db::truncate_str(&redacted, max_bytes).to_string()
 }
 
@@ -178,16 +181,23 @@ pub(crate) fn redact_projected_project_text(text: &str) -> String {
 /// Redact a tool summary before it is written to the plaintext log.
 ///
 /// Paths stay readable, but only as single tokens: a command line that starts
-/// with a path (`./deploy.sh <token>`) is not a project identifier.
+/// with a path (`./deploy.sh <token>`) is not a project identifier. Vendor
+/// token formats that only the archive rules know are covered as well.
 pub(crate) fn redact_log_summary(text: &str) -> String {
-    redact_inline_sensitive_assignments(text)
+    let redacted = redact_inline_sensitive_assignments(text)
         .lines()
-        .map(|line| match split_sensitive_assignment(line) {
-            Some((prefix, value)) => redact_assignment_keeping_suffix(prefix, value),
-            None => redact_tokens(line, true, true),
+        .map(|line| {
+            // `KEY=value command …` keeps its command, which can hold more
+            // credentials.
+            let line = match split_sensitive_assignment(line) {
+                Some((prefix, value)) => redact_assignment_keeping_suffix(prefix, value),
+                None => line.to_string(),
+            };
+            redact_tokens(&line, true, true)
         })
         .collect::<Vec<_>>()
-        .join("\n")
+        .join("\n");
+    redact_archived_text(&redacted)
 }
 
 fn redact_projected_sensitive_text_with_options(
