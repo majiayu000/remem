@@ -2,6 +2,7 @@
 """Read back the exact npm or MCP Registry version described by a manifest."""
 
 import argparse
+from http.client import IncompleteRead
 import json
 from pathlib import Path
 import sys
@@ -61,7 +62,7 @@ def wait_until_published(channel, manifest):
             if published(channel, manifest):
                 return
             reason = "version not found"
-        except OSError as error:
+        except (OSError, IncompleteRead) as error:
             if not is_transient(error):
                 raise
             reason = str(error)
@@ -87,7 +88,7 @@ def main():
         else:
             print("true" if published(args.channel, manifest) else "false")
         return 0
-    except (KeyError, OSError, ValueError) as error:
+    except (KeyError, OSError, ValueError, IncompleteRead) as error:
         print(f"Registry check failed: {error}", file=sys.stderr)
         return 1
 
