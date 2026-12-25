@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.27] - 2026-12-25
+
+### Changed
+
+- Publish the npm package from GitHub Actions with trusted publishing instead of a stored token. npm now records which commit and workflow built each version. The program itself is unchanged from 0.7.26.
+
 ## [0.7.26] - 2026-12-24
 
 ### Security
