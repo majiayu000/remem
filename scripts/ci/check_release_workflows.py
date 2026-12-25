@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+from http.client import HTTPResponse
 import io
 import json
 import os
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 
 import check_release_registry
@@ -168,6 +169,12 @@ def run_registry_check(channel: str, manifest: dict, responses: list, wait: bool
         nonlocal calls
         response = responses[min(calls, len(responses) - 1)]
         calls += 1
+        if response == "short HTTP body":
+            sock = Mock()
+            sock.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\nContent-Length: 20\r\n\r\n{")
+            body = HTTPResponse(sock)
+            body.begin()
+            return body
         if isinstance(response, int):
             raise HTTPError(request.full_url, response, "fixture", None, None)
         if isinstance(response, Exception):
@@ -209,10 +216,13 @@ def check_registry_wait() -> None:
             ("no wait, published", False, [record], 0, "true", 1, 0),
             ("no wait, missing", False, [404, record], 0, "false", 1, 0),
             ("no wait, server error", False, [503, record], 1, "", 1, 0),
+            ("no wait, short HTTP body", False, ["short HTTP body", record], 1, "", 1, 0),
             ("no wait, mismatch", False, [wrong, record], 1, "", 1, 0),
             ("already published", True, [record], 0, "true", 1, 0),
             ("75s propagation delay", True, [404] * 15 + [record], 0, "true", 16, 75),
             ("transient errors", True, [503, 429, URLError("reset"), TimeoutError("slow"), record], 0, "true", 5, 20),
+            ("short HTTP body then complete", True, ["short HTTP body", record], 0, "true", 2, 5),
+            ("always short HTTP body", True, ["short HTTP body"], 1, "", None, limit),
             ("mismatch", True, [wrong, record], 1, "", 1, 0),
             ("mismatch after 404", True, [404, wrong, record], 1, "", 2, 5),
             ("forbidden", True, [403, record], 1, "", 1, 0),
