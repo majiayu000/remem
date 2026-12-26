@@ -169,3 +169,35 @@ test("smokeBinary runs remem --version", () => {
   });
   assert.equal(output, "remem 1.2.3 (schema v34)");
 });
+
+// Exercise the installed npm entry points in a disposable package, without a release download.
+test("a failed npm rebuild leaves the previous CLI usable", { skip: process.platform === "win32" }, (t) => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const { spawnSync } = require("node:child_process");
+  const { platformKey } = require("./platform");
+  const pkg = fs.mkdtempSync(path.join(os.tmpdir(), "remem-rebuild-test-"));
+  t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
+  const source = path.join(__dirname, "..");
+  for (const name of ["package.json", "bin", "scripts"]) {
+    fs.cpSync(path.join(source, name), path.join(pkg, name), { recursive: true });
+  }
+  const vendor = path.join(pkg, "vendor", platformKey());
+  fs.mkdirSync(vendor, { recursive: true });
+  fs.writeFileSync(path.join(vendor, "remem"), "#!/bin/sh\necho previous-runtime\n", { mode: 0o755 });
+  const offline = path.join(pkg, "offline.cjs");
+  fs.writeFileSync(offline, 'require("node:https").get = () => { throw new Error("fixture offline"); };');
+  const run = (...args) => spawnSync(process.execPath, args, {
+    cwd: pkg,
+    encoding: "utf8",
+    env: { HOME: pkg, PATH: process.env.PATH },
+  });
+  const rebuild = run("--require", offline, "scripts/install.js");
+  assert.equal(rebuild.status, 1);
+  assert.match(rebuild.stderr, /fixture offline/);
+  const cli = run("bin/remem.js", "--version");
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.equal(cli.stdout.trim(), "previous-runtime");
+  assert.deepEqual(fs.readdirSync(vendor), ["remem"]);
+});

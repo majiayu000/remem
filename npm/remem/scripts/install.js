@@ -6,7 +6,6 @@ const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const https = require("node:https");
-const os = require("node:os");
 const path = require("node:path");
 
 const { platformKey } = require("./platform");
@@ -185,10 +184,11 @@ async function main() {
     return;
   }
 
-  fs.rmSync(vendorDir, { recursive: true, force: true });
   fs.mkdirSync(vendorDir, { recursive: true, mode: 0o755 });
 
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "remem-npm-"));
+  // Keep the verified candidate on the same filesystem as the live executable.
+  const tmpDir = fs.mkdtempSync(path.join(vendorDir, ".remem-install-"));
+  const candidate = path.join(tmpDir, "remem");
 
   try {
     const manifestUrl = `${BASE_URL}/remem-releases.json`;
@@ -203,15 +203,16 @@ async function main() {
       throw new Error(`Checksum mismatch for ${asset.file}: expected ${asset.sha256}, got ${actual}`);
     }
 
-    const tar = spawnSync("tar", ["-xzf", archive, "-C", vendorDir], {
+    const tar = spawnSync("tar", ["-xzf", archive, "-C", tmpDir], {
       stdio: "inherit",
     });
     if (tar.error) throw tar.error;
     if (tar.status !== 0) throw new Error(`tar exited with status ${tar.status}`);
 
-    fs.chmodSync(binary, 0o755);
-    codesignBinary(binary);
-    smokeBinary(binary);
+    fs.chmodSync(candidate, 0o755);
+    codesignBinary(candidate);
+    smokeBinary(candidate);
+    fs.renameSync(candidate, binary);
     console.log(`Installed remem binary to ${binary}`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
