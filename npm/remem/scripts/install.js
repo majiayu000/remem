@@ -7,6 +7,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const https = require("node:https");
 const path = require("node:path");
+const { pipeline } = require("node:stream/promises");
 
 const { platformKey } = require("./platform");
 
@@ -38,9 +39,9 @@ function download(url, dest, redirects = 0) {
       }
 
       const output = fs.createWriteStream(dest, { mode: 0o600 });
-      response.pipe(output);
-      output.on("finish", () => output.close(resolve));
-      output.on("error", reject);
+      pipeline(response, output).then(resolve, (error) => {
+        reject(new Error(`Failed to download ${url}: ${error.message}`));
+      });
     });
     request.on("error", reject);
   });
@@ -71,6 +72,9 @@ function fetchJson(url, redirects = 0) {
       }
 
       let body = "";
+      response.on("error", (error) => {
+        reject(new Error(`Failed to fetch release manifest from ${url}: ${error.message}`));
+      });
       response.setEncoding("utf8");
       response.on("data", (chunk) => {
         body += chunk;
