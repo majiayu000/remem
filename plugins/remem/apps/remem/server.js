@@ -129,21 +129,20 @@ function runProcess(command, args, options = {}) {
     });
     let stdout = "";
     let stderr = "";
+    const timeoutMs = options.timeoutMs || 15000;
     const timeout = setTimeout(() => {
       child.kill("SIGTERM");
-      reject(new Error(`${command} ${args.join(" ")} timed out after ${options.timeoutMs}ms`));
-    }, options.timeoutMs || 15000);
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk.toString();
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk.toString();
-    });
+      child.stdout.destroy();
+      child.stderr.destroy();
+      reject(new Error(`${command} ${args.join(" ")} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+    child.stdout.setEncoding("utf8").on("data", (chunk) => { stdout += chunk; });
+    child.stderr.setEncoding("utf8").on("data", (chunk) => { stderr += chunk; });
     child.on("error", (error) => {
       clearTimeout(timeout);
       reject(error);
     });
-    child.on("exit", (status, signal) => {
+    child.on("close", (status, signal) => {
       clearTimeout(timeout);
       resolve({ status, signal, stdout, stderr });
     });

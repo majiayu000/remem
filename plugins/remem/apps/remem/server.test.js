@@ -18,6 +18,7 @@ const {
 const { governancePreviewArgs } = require("./governance");
 const { createTraceBackend } = require("./trace");
 const pluginManifest = require("../../.codex-plugin/plugin.json");
+require("./process-output-cases");
 function fakeBackend() {
   return {
     async runtime() {
