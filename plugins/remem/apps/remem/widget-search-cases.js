@@ -90,12 +90,14 @@ for (const late of ["success", "error"]) {
     await search;
     const first = app.select("1");
     const second = app.select("2");
-    app.details.get("2").succeed({ id: 2, title: "Second detail", memory_type: "note" });
+    app.details.get("2").succeed({
+      id: 2, title: "Second detail", memory_type: "note", status: "active", scope: "project", content: "New text"
+    });
     await second;
     if (late === "success") app.details.get("1").succeed({ id: 1, title: "First detail" });
     else app.details.get("1").fail("Old detail failed");
     await first;
-    assert.match(app.node("detail").innerHTML, /Second detail/);
+    assert.match(app.node("detail").innerHTML, /Second detail.*active.*project.*New text/s);
     assert.equal(app.node("detail-type").textContent, "note");
   });
 }
@@ -120,13 +122,16 @@ test("starting another search clears the selection even when that search fails",
 test("a raw archive preview supersedes pending details and current failures are visible", async () => {
   const app = widget();
   const search = app.submit("both");
-  app.pending.get("both").succeed([{ id: 1 }], [{ id: 9, preview: "Archive preview" }]);
+  app.pending.get("both").succeed([{ id: 1 }], [
+    { id: 9, role: "user", source: "local", project: "demo", preview: "Archive <preview>" }
+  ]);
   await search;
   const first = app.select("1");
   await app.select("raw-9");
   app.details.get("1").fail("Old detail failed");
   await first;
-  assert.match(app.node("detail").innerHTML, /Archive preview/);
+  assert.match(app.node("detail").innerHTML, /user message from raw archive.*user.*local.*demo.*Archive &lt;preview&gt;/s);
+  assert.equal(app.details.has("raw-9"), false);
   assert.equal(app.node("detail-type").textContent, "raw archive");
   const second = app.select("1");
   app.details.get("1").fail("Detail <unavailable>");

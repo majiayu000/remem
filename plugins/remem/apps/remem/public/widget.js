@@ -455,41 +455,28 @@ async function selectResult(id) {
     node.classList.toggle("active", node.dataset.id === String(id));
   });
   const generation = resetSelection();
-  $("detail").innerHTML = `<div class="message">Loading memory ${id}...</div>`;
   const cached = state.results.find((item) => String(item.result_id || item.id) === String(id));
-  if (cached?.result_kind === "raw_archive") {
-    state.selected = cached;
-    $("detail-type").textContent = "raw archive";
-    $("detail").innerHTML = `
-      <div class="stack">
-        <h3>${escapeHtml(cached.title)}</h3>
-        <div class="row">
-          <span class="pill">${escapeHtml(cached.role || "")}</span>
-          <span class="pill">${escapeHtml(cached.source || "")}</span>
-        </div>
-        <div class="subtle mono">${escapeHtml(cached.project || "")}</div>
-        <div class="detail-text">${escapeHtml(cached.preview || cached.content || "")}</div>
-      </div>
-    `;
-    return;
-  }
-  let item;
-  try {
-    item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
-  } catch (error) {
+  const raw = cached?.result_kind === "raw_archive";
+  let item = cached;
+  if (!raw) {
+    $("detail").innerHTML = `<div class="message">Loading memory ${escapeHtml(id)}...</div>`;
+    try {
+      item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (generation !== state.detailRequestGeneration) return;
+      $("detail").innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
+      return;
+    }
     if (generation !== state.detailRequestGeneration) return;
-    $("detail").innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
-    return;
   }
-  if (generation !== state.detailRequestGeneration) return;
   state.selected = item;
   $("detail-type").textContent = item.memory_type || "memory";
   $("detail").innerHTML = `
     <div class="stack">
       <h3>${escapeHtml(item.title || `Memory ${item.id}`)}</h3>
       <div class="row">
-        <span class="pill">${escapeHtml(item.status || "")}</span>
-        <span class="pill">${escapeHtml(item.scope || "")}</span>
+        <span class="pill">${escapeHtml(raw ? item.role : item.status)}</span>
+        <span class="pill">${escapeHtml(raw ? item.source : item.scope)}</span>
       </div>
       <div class="subtle mono">${escapeHtml(item.project || "")}</div>
       <div class="detail-text">${escapeHtml(item.content || "")}</div>
