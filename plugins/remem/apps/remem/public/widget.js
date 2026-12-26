@@ -11,6 +11,7 @@ const state = {
   turnsTruncated: false,
   sessionRequestGeneration: 0,
   searchRequestGeneration: 0,
+  detailRequestGeneration: 0,
   activityRequestGeneration: 0
 };
 const $ = (id) => document.getElementById(id);
@@ -370,6 +371,11 @@ function renderTurn(turn) {
     </div>
   </article>`;
 }
+function resetSelection() {
+  state.selected = null;
+  $("detail-type").textContent = "No selection";
+  return ++state.detailRequestGeneration;
+}
 async function runSearch() {
   const query = $("search-query").value.trim();
   if (!query) return;
@@ -383,6 +389,7 @@ async function runSearch() {
   if (type) params.set("type", type);
   if ($("include-raw").checked) params.set("include_raw_archive", "true");
   $("results").innerHTML = `<li class="result"><span class="subtle">Searching...</span></li>`;
+  resetSelection();
   $("detail").innerHTML = "";
   $("result-count").textContent = "0";
   try {
@@ -447,6 +454,7 @@ async function selectResult(id) {
   document.querySelectorAll(".result").forEach((node) => {
     node.classList.toggle("active", node.dataset.id === String(id));
   });
+  const generation = resetSelection();
   $("detail").innerHTML = `<div class="message">Loading memory ${id}...</div>`;
   const cached = state.results.find((item) => String(item.result_id || item.id) === String(id));
   if (cached?.result_kind === "raw_archive") {
@@ -465,7 +473,15 @@ async function selectResult(id) {
     `;
     return;
   }
-  const item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
+  let item;
+  try {
+    item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
+  } catch (error) {
+    if (generation !== state.detailRequestGeneration) return;
+    $("detail").innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
+    return;
+  }
+  if (generation !== state.detailRequestGeneration) return;
   state.selected = item;
   $("detail-type").textContent = item.memory_type || "memory";
   $("detail").innerHTML = `
@@ -741,7 +757,7 @@ $("search-query").addEventListener("keydown", (event) => {
 });
 $("results").addEventListener("click", (event) => {
   const item = event.target.closest(".result");
-  if (item?.dataset.id) selectResult(item.dataset.id);
+  if (item?.dataset.id) return selectResult(item.dataset.id);
 });
 $("save-button").addEventListener("click", saveMemory);
 $("govern-button").addEventListener("click", previewGovernance);
