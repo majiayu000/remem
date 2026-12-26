@@ -10,6 +10,8 @@ const state = {
   turns: [],
   turnsTruncated: false,
   sessionRequestGeneration: 0,
+  searchRequestGeneration: 0,
+  detailRequestGeneration: 0,
   activityRequestGeneration: 0
 };
 const $ = (id) => document.getElementById(id);
@@ -369,9 +371,15 @@ function renderTurn(turn) {
     </div>
   </article>`;
 }
+function resetSelection() {
+  state.selected = null;
+  $("detail-type").textContent = "No selection";
+  return ++state.detailRequestGeneration;
+}
 async function runSearch() {
   const query = $("search-query").value.trim();
   if (!query) return;
+  const generation = ++state.searchRequestGeneration;
   const params = new URLSearchParams({
     query,
     limit: "12",
@@ -381,12 +389,20 @@ async function runSearch() {
   if (type) params.set("type", type);
   if ($("include-raw").checked) params.set("include_raw_archive", "true");
   $("results").innerHTML = `<li class="result"><span class="subtle">Searching...</span></li>`;
+  resetSelection();
   $("detail").innerHTML = "";
-  const payload = await request(`/api/search?${params.toString()}`);
-  state.results = searchResults(payload);
-  state.rawError = payload.raw_hits_error || "";
-  $("result-count").textContent = `${state.results.length}`;
-  renderResults();
+  $("result-count").textContent = "0";
+  try {
+    const payload = await request(`/api/search?${params.toString()}`);
+    if (generation !== state.searchRequestGeneration) return;
+    state.results = searchResults(payload);
+    state.rawError = payload.raw_hits_error || "";
+    $("result-count").textContent = `${state.results.length}`;
+    renderResults();
+  } catch (error) {
+    if (generation !== state.searchRequestGeneration) return;
+    $("results").innerHTML = `<li class="result"><span class="message error">${escapeHtml(error.message)}</span></li>`;
+  }
 }
 function searchResults(payload) {
   const memories = (payload.data || []).map((item) => ({
@@ -438,33 +454,29 @@ async function selectResult(id) {
   document.querySelectorAll(".result").forEach((node) => {
     node.classList.toggle("active", node.dataset.id === String(id));
   });
-  $("detail").innerHTML = `<div class="message">Loading memory ${id}...</div>`;
+  const generation = resetSelection();
   const cached = state.results.find((item) => String(item.result_id || item.id) === String(id));
-  if (cached?.result_kind === "raw_archive") {
-    state.selected = cached;
-    $("detail-type").textContent = "raw archive";
-    $("detail").innerHTML = `
-      <div class="stack">
-        <h3>${escapeHtml(cached.title)}</h3>
-        <div class="row">
-          <span class="pill">${escapeHtml(cached.role || "")}</span>
-          <span class="pill">${escapeHtml(cached.source || "")}</span>
-        </div>
-        <div class="subtle mono">${escapeHtml(cached.project || "")}</div>
-        <div class="detail-text">${escapeHtml(cached.preview || cached.content || "")}</div>
-      </div>
-    `;
-    return;
+  const raw = cached?.result_kind === "raw_archive";
+  let item = cached;
+  if (!raw) {
+    $("detail").innerHTML = `<div class="message">Loading memory ${escapeHtml(id)}...</div>`;
+    try {
+      item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
+    } catch (error) {
+      if (generation !== state.detailRequestGeneration) return;
+      $("detail").innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
+      return;
+    }
+    if (generation !== state.detailRequestGeneration) return;
   }
-  const item = await request(`/api/memory?id=${encodeURIComponent(id)}`);
   state.selected = item;
   $("detail-type").textContent = item.memory_type || "memory";
   $("detail").innerHTML = `
     <div class="stack">
       <h3>${escapeHtml(item.title || `Memory ${item.id}`)}</h3>
       <div class="row">
-        <span class="pill">${escapeHtml(item.status || "")}</span>
-        <span class="pill">${escapeHtml(item.scope || "")}</span>
+        <span class="pill">${escapeHtml(raw ? item.role : item.status)}</span>
+        <span class="pill">${escapeHtml(raw ? item.source : item.scope)}</span>
       </div>
       <div class="subtle mono">${escapeHtml(item.project || "")}</div>
       <div class="detail-text">${escapeHtml(item.content || "")}</div>
@@ -726,15 +738,13 @@ function receiveHostResult(event) {
 }
 window.addEventListener("message", receiveHostResult);
 $("refresh").addEventListener("click", refresh);
-$("search-button").addEventListener("click", () => runSearch().catch((error) => {
-  $("results").innerHTML = `<li class="result"><span class="message error">${escapeHtml(error.message)}</span></li>`;
-}));
+$("search-button").addEventListener("click", runSearch);
 $("search-query").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") runSearch();
+  if (event.key === "Enter") return runSearch();
 });
 $("results").addEventListener("click", (event) => {
   const item = event.target.closest(".result");
-  if (item?.dataset.id) selectResult(item.dataset.id);
+  if (item?.dataset.id) return selectResult(item.dataset.id);
 });
 $("save-button").addEventListener("click", saveMemory);
 $("govern-button").addEventListener("click", previewGovernance);
