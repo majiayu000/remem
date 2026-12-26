@@ -10,6 +10,7 @@ const state = {
   turns: [],
   turnsTruncated: false,
   sessionRequestGeneration: 0,
+  searchRequestGeneration: 0,
   activityRequestGeneration: 0
 };
 const $ = (id) => document.getElementById(id);
@@ -372,6 +373,7 @@ function renderTurn(turn) {
 async function runSearch() {
   const query = $("search-query").value.trim();
   if (!query) return;
+  const generation = ++state.searchRequestGeneration;
   const params = new URLSearchParams({
     query,
     limit: "12",
@@ -382,11 +384,18 @@ async function runSearch() {
   if ($("include-raw").checked) params.set("include_raw_archive", "true");
   $("results").innerHTML = `<li class="result"><span class="subtle">Searching...</span></li>`;
   $("detail").innerHTML = "";
-  const payload = await request(`/api/search?${params.toString()}`);
-  state.results = searchResults(payload);
-  state.rawError = payload.raw_hits_error || "";
-  $("result-count").textContent = `${state.results.length}`;
-  renderResults();
+  $("result-count").textContent = "0";
+  try {
+    const payload = await request(`/api/search?${params.toString()}`);
+    if (generation !== state.searchRequestGeneration) return;
+    state.results = searchResults(payload);
+    state.rawError = payload.raw_hits_error || "";
+    $("result-count").textContent = `${state.results.length}`;
+    renderResults();
+  } catch (error) {
+    if (generation !== state.searchRequestGeneration) return;
+    $("results").innerHTML = `<li class="result"><span class="message error">${escapeHtml(error.message)}</span></li>`;
+  }
 }
 function searchResults(payload) {
   const memories = (payload.data || []).map((item) => ({
@@ -726,11 +735,9 @@ function receiveHostResult(event) {
 }
 window.addEventListener("message", receiveHostResult);
 $("refresh").addEventListener("click", refresh);
-$("search-button").addEventListener("click", () => runSearch().catch((error) => {
-  $("results").innerHTML = `<li class="result"><span class="message error">${escapeHtml(error.message)}</span></li>`;
-}));
+$("search-button").addEventListener("click", runSearch);
 $("search-query").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") runSearch();
+  if (event.key === "Enter") return runSearch();
 });
 $("results").addEventListener("click", (event) => {
   const item = event.target.closest(".result");
