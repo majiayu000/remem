@@ -201,3 +201,50 @@ test("a failed npm rebuild leaves the previous CLI usable", { skip: process.plat
   assert.equal(cli.stdout.trim(), "previous-runtime");
   assert.deepEqual(fs.readdirSync(vendor), ["remem"]);
 });
+
+for (const interrupted of ["manifest", "archive"]) {
+  test(`postinstall fails cleanly when the ${interrupted} response ends early`, { skip: process.platform === "win32" }, async (t) => {
+    const fs = require("node:fs");
+    const http = require("node:http");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { execFile } = require("node:child_process");
+    const { once } = require("node:events");
+    const { platformKey } = require("./platform");
+    const key = platformKey();
+    const pkg = fs.mkdtempSync(path.join(os.tmpdir(), "remem-interrupted-install-"));
+    t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
+    for (const name of ["package.json", "scripts"]) {
+      fs.cpSync(path.join(__dirname, "..", name), path.join(pkg, name), { recursive: true });
+    }
+
+    const manifest = JSON.stringify({ versions: { [VERSION]: { assets: {
+      [key]: { file: `remem-${key}.tar.gz`, sha256: "a".repeat(64) },
+    } } } });
+    const server = http.createServer((req, res) => {
+      const stage = req.url.endsWith(".json") ? "manifest" : "archive";
+      const body = stage === "manifest" ? manifest : "partial archive";
+      // Simulate an otherwise successful transfer that closes before Content-Length.
+      const length = Buffer.byteLength(body) + (stage === interrupted ? 20 : 0);
+      res.writeHead(200, { "content-length": length, connection: "close" });
+      res.end(body);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => server.close());
+    const fixture = path.join(pkg, "loopback.cjs");
+    fs.writeFileSync(fixture, `
+      require("node:https").get = (url, cb) =>
+        require("node:http").get("http://127.0.0.1:${server.address().port}" + new URL(url).pathname, cb);
+    `);
+    const result = await new Promise((resolve) => {
+      execFile(process.execPath, ["--require", fixture, "scripts/install.js"], {
+        cwd: pkg, encoding: "utf8", timeout: 10000,
+        env: { HOME: pkg, REMEM_DATA_DIR: path.join(pkg, "data"), PATH: process.env.PATH },
+      }, (error, _stdout, stderr) => resolve({ code: error ? error.code : 0, stderr }));
+    });
+    assert.equal(result.code, 1, result.stderr);
+    assert.match(result.stderr, /aborted|premature close|reset/i);
+    assert.deepEqual(fs.readdirSync(path.join(pkg, "vendor", key)), []);
+  });
+}
