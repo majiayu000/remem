@@ -203,12 +203,13 @@ function renderActivation(activation) {
   ].filter(Boolean).join("\n\n");
 }
 function renderHealth(snapshot) {
-  const doctor = snapshot.doctor || {};
-  const failed = Number(doctor.fails || 0);
-  const warned = Number(doctor.warns || 0);
+  const { status, fails, warns } = snapshot.doctor || {};
+  const complete = [fails, warns].every((n) => Number.isSafeInteger(n) && n >= 0)
+    && status === (fails ? "fail" : warns ? "warn" : "ok");
   const pill = $("health-pill");
-  pill.className = `pill ${failed ? "bad" : warned ? "warn" : "ok"}`;
-  pill.textContent = failed ? `${failed} failing check(s)` : warned ? `${warned} warning(s)` : "Healthy";
+  pill.className = `pill ${!complete ? "warn" : fails ? "bad" : warns ? "warn" : "ok"}`;
+  pill.textContent = !complete ? "Health check unavailable"
+    : fails ? `${fails} failing check(s)` : warns ? `${warns} warning(s)` : "Healthy";
 }
 async function refresh() {
   try {
