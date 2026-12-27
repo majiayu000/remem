@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function widget() {
+function widget(snapshot) {
   const nodes = new Map();
   const document = {
     getElementById(id) {
@@ -33,17 +33,23 @@ function widget() {
         succeed(item) { resolve({ ok: true, json: async () => item }); },
         fail(message) { reject(new Error(message)); }
       });
+    } else if (snapshot && ["/api/status", "/api/activity-sessions", "/api/session-stats"].includes(url.pathname)) {
+      resolve({ ok: true, json: async () => url.pathname === "/api/status" ? snapshot : { data: [] } });
     }
-    // Dashboard startup requests stay pending; this test only drives Search.
+    // Tests without a snapshot leave dashboard startup pending.
   });
   const source = fs.readFileSync(path.join(__dirname, "public", "widget.js"), "utf8");
+  const hostEvents = {};
   vm.runInNewContext(source, {
-    document, window: { addEventListener() {} }, fetch, URLSearchParams,
-    SessionLabels: { init() {}, addFilters() {} }
+    document, window: { addEventListener(type, callback) { hostEvents[type] = callback; } }, fetch, URLSearchParams,
+    SessionLabels: { init() {}, addFilters() {}, renderItems() {} }
   });
   const node = (id) => document.getElementById(id);
   return {
     node, pending, details,
+    dashboard(snapshot) {
+      hostEvents.message({ data: { method: "ui/notifications/tool-result", params: { structuredContent: snapshot } } });
+    },
     select(id) {
       return node("results").handlers.click({ target: { closest: () => ({ dataset: { id } }) } });
     },
@@ -138,4 +144,29 @@ test("a raw archive preview supersedes pending details and current failures are 
   await second;
   assert.match(app.node("detail").innerHTML, /Detail &lt;unavailable&gt;/);
   assert.equal(app.node("detail-type").textContent, "No selection");
+});
+
+for (const [label, doctor, expected, tone] of [
+  ["a failed doctor command", { status: "error", error: "Synthetic CLI failure", checks: [] }, "Health check unavailable", "warn"],
+  ["required setup", { status: "setup_required", unavailable: true, fails: 0, warns: 1 }, "Health check unavailable", "warn"],
+  ["a missing report", undefined, "Health check unavailable", "warn"],
+  ["incomplete counts", { status: "ok", fails: 0 }, "Health check unavailable", "warn"],
+  ["inconsistent counts", { status: "fail", fails: 0, warns: 0 }, "Health check unavailable", "warn"],
+  ["successful checks", { status: "ok", fails: 0, warns: 0 }, "Healthy", "ok"],
+  ["completed checks with warnings", { status: "warn", fails: 0, warns: 2 }, "2 warning(s)", "warn"],
+  ["completed checks with failures", { status: "fail", fails: 1, warns: 2 }, "1 failing check(s)", "bad"]
+]) {
+  test(`dashboard reports ${label}`, () => {
+    const app = widget();
+    app.dashboard({ doctor });
+    assert.equal(app.node("health-pill").textContent, expected);
+    assert.equal(app.node("health-pill").className, `pill ${tone}`);
+  });
+}
+
+test("Refresh shows an unavailable check when the backend could not run doctor", async () => {
+  const app = widget({ doctor: { status: "error", error: "Synthetic CLI failure", checks: [] } });
+  await app.node("refresh").handlers.click();
+  assert.equal(app.node("health-pill").textContent, "Health check unavailable");
+  assert.equal(app.node("health-pill").className, "pill warn");
 });
