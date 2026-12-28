@@ -60,6 +60,26 @@ fn sample_metadata(status: &str, scope: &str) -> MarkdownMemoryMetadata {
 }
 
 #[test]
+fn markdown_round_trip_preserves_leading_body_line_breaks() -> Result<()> {
+    for content in ["plain", "\nfirst", "\n\nfirst", "\r\nfirst", "\r\n\r\nfirst"] {
+        let doc = MarkdownMemoryDocument {
+            metadata: sample_metadata("active", "project"),
+            content: content.to_string(),
+        };
+        let rendered = render_markdown_memory(&doc);
+        assert_eq!(parse_markdown_memory(&rendered)?.content, content);
+    }
+
+    let doc = MarkdownMemoryDocument {
+        metadata: sample_metadata("active", "project"),
+        content: "\nfirst".to_string(),
+    };
+    let crlf = render_markdown_memory(&doc).replace('\n', "\r\n");
+    assert_eq!(parse_markdown_memory(&crlf)?.content, "\r\nfirst");
+    Ok(())
+}
+
+#[test]
 fn markdown_export_import_round_trip_rebuilds_searchable_memory() -> Result<()> {
     let _data_dir = ScopedTestDataDir::new("markdown-archive-round-trip");
     let project = "/tmp/remem-markdown-round-trip";
