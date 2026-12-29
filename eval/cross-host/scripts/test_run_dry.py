@@ -65,6 +65,30 @@ class RunDryTests(unittest.TestCase):
             shutil.copytree(source, mapping[direction])
         return mapping
 
+    def test_explicit_artifact_path_must_be_a_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            empty = root / "empty"
+            empty.mkdir()
+            single = root / "single.json"
+            single.write_text("{}", encoding="utf-8")
+            cases = ((None, 0), (empty, 0), (root / "missing", 1), (single, 1))
+            for suite in run_dry.SUITE_CHOICES:
+                for target, expected in cases:
+                    with self.subTest(suite=suite, target=target):
+                        report = root / "report.json"
+                        argv = ["run_dry.py", "--suite-version", suite, "--json-out", str(report)]
+                        if target is not None:
+                            argv.extend(["--artifacts", str(target)])
+                        with redirect_stdout(io.StringIO()):
+                            code = run_dry.main(argv)
+                        result = run_dry.load_json(report)
+                        self.assertEqual(code, expected)
+                        self.assertEqual(result["passed"], expected == 0)
+                        self.assertEqual(result["artifacts_validated"], 0)
+                        errors = [f"{target}: expected an existing artifact directory"] if expected else []
+                        self.assertEqual(result["schema_errors"], errors)
+
     def test_run_schemas_are_strictly_version_isolated(self) -> None:
         v1_schema = run_dry.load_json(run_dry.RUN_SCHEMAS[run_dry.SUITE_V1])
         v2_schema = run_dry.load_json(run_dry.RUN_SCHEMAS[run_dry.SUITE_V2])
