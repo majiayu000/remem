@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import re
 import sys
 import tempfile
@@ -320,6 +321,43 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
         self.assertFalse(
             any("target/debug/remem" in argument for command in commands for argument in command)
         )
+
+
+class ProcessLaunchErrorTests(unittest.TestCase):
+    def test_missing_command_does_not_abandon_other_fast_gates(self) -> None:
+        absent = str(Path(sys.executable).parent / "nonexistent-preflight-tool")
+        output = io.StringIO()
+        with (
+            mock.patch.object(sys, "argv", ["check_pr_preflight.py", "--fast", "--skip-pr-body-checks"]),
+            mock.patch.object(check_pr_preflight, "fast_steps", return_value=[
+                ("Missing tool", [absent]), ("Independent gate", [sys.executable, "-c", "pass"]),
+            ]),
+            mock.patch.object(check_pr_preflight, "run_dsh_lifecycle", return_value=check_pr_preflight.StepResult("DSH", "PASS")),
+            contextlib.redirect_stdout(output),
+        ):
+            self.assertEqual(check_pr_preflight.main(), 1)
+        self.assertIn("FAIL Missing tool", output.getvalue())
+        self.assertIn("PASS Independent gate", output.getvalue())
+        self.assertIn("1 gate(s) failed", output.getvalue())
+
+    def test_dsh_build_launch_failure_fails_the_step(self) -> None:
+        absent = str(Path(sys.executable).parent / "nonexistent-cargo")
+        with (
+            mock.patch.object(check_pr_preflight, "CARGO_COMMAND", [absent]),
+            mock.patch.object(check_pr_preflight, "run", return_value=check_pr_preflight.StepResult("Install", "PASS")) as gate,
+        ):
+            result = check_pr_preflight.run_dsh_lifecycle()
+        self.assertEqual(result.status, "FAIL")
+        self.assertIn(absent, result.detail)
+        self.assertEqual(gate.call_count, 1)
+
+    def test_unstarted_expected_failure_never_counts_as_a_pass(self) -> None:
+        absent = str(Path(sys.executable).parent / "nonexistent-negative-gate")
+        result = check_pr_preflight.run_expected_failure(
+            "negative", [absent], "nonexistent-negative-gate", Path(os.devnull),
+        )
+        self.assertEqual(result.status, "FAIL")
+        self.assertIn(absent, result.detail)
 
 
 class DshLifecycleGateTests(unittest.TestCase):

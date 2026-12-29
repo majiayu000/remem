@@ -49,7 +49,10 @@ def run(
     merged_env = os.environ.copy()
     if env:
         merged_env.update(env)
-    result = subprocess.run(command, cwd=cwd, env=merged_env, check=False)
+    try:
+        result = subprocess.run(command, cwd=cwd, env=merged_env, check=False)
+    except OSError as exc:
+        return StepResult(name, "FAIL", f"cannot run {command[0]}: {exc}")
     if result.returncode == 0:
         return StepResult(name, "PASS")
     return StepResult(name, "FAIL", f"exit {result.returncode}")
@@ -61,7 +64,10 @@ def run_dsh_lifecycle() -> StepResult:
     if install.status != "PASS":
         return install
     print("\n==> Build remem for the DSH lifecycle suite", flush=True)
-    build = subprocess.run(CARGO_COMMAND, cwd=ROOT, text=True, capture_output=True, check=False)
+    try:
+        build = subprocess.run(CARGO_COMMAND, cwd=ROOT, text=True, capture_output=True, check=False)
+    except OSError as exc:
+        return StepResult("Test DSH lifecycle", "FAIL", f"cannot run {CARGO_COMMAND[0]}: {exc}")
     if build.stderr:
         sys.stderr.write(build.stderr)
     print_cargo_diagnostics(build.stdout)
@@ -85,14 +91,17 @@ def run_expected_failure(
     print(f"\n==> {name}", flush=True)
     print("+ " + " ".join(command), flush=True)
     with log_path.open("w", encoding="utf-8") as handle:
-        result = subprocess.run(
-            command,
-            cwd=cwd,
-            stdout=handle,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                command,
+                cwd=cwd,
+                stdout=handle,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+            )
+        except OSError as exc:
+            return StepResult(name, "FAIL", f"cannot run {command[0]}: {exc}")
     text = log_path.read_text(encoding="utf-8", errors="replace")
     print(text)
     if result.returncode == 0:
