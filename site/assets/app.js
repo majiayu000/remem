@@ -91,6 +91,7 @@ const copy = {
     tab_quick: "Quick install",
     copy: "Copy",
     copied: "Copied",
+    copy_failed: "Select and copy manually",
     security_title: "Secure by default",
     security_1: "SQLCipher encryption at rest.",
     security_2: "Data directory 0700 and key file 0600.",
@@ -189,6 +190,7 @@ const copy = {
     tab_quick: "快速安装",
     copy: "复制",
     copied: "已复制",
+    copy_failed: "请选中命令并手动复制",
     security_title: "默认安全",
     security_1: "SQLCipher 静态加密。",
     security_2: "数据目录 0700，密钥文件 0600。",
@@ -245,7 +247,7 @@ async function writeClipboard(text) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return;
+      return true;
     } catch (_) {
       // Fall through to the textarea fallback for restricted browser contexts.
     }
@@ -256,16 +258,21 @@ async function writeClipboard(text) {
   textarea.style.position = "fixed";
   textarea.style.opacity = "0";
   document.body.appendChild(textarea);
-  textarea.select();
-  document.execCommand("copy");
-  textarea.remove();
+  try {
+    textarea.select();
+    return document.execCommand("copy");
+  } catch (_) {
+    return false;
+  } finally {
+    textarea.remove();
+  }
 }
 
 document.querySelector("[data-copy-command]").addEventListener("click", async (event) => {
   const button = event.currentTarget;
   const lang = document.documentElement.lang.startsWith("zh") ? "zh" : "en";
-  await writeClipboard(installCode.textContent);
-  button.querySelector("span").textContent = copy[lang].copied;
+  const copied = await writeClipboard(installCode.textContent);
+  button.querySelector("span").textContent = copied ? copy[lang].copied : copy[lang].copy_failed;
   window.setTimeout(() => {
     button.querySelector("span").textContent = copy[lang].copy;
   }, 1400);
