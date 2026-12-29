@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function widget(snapshot) {
+function widget(snapshot, requests = []) {
   const nodes = new Map();
   const document = {
     getElementById(id) {
@@ -23,6 +23,7 @@ function widget(snapshot) {
   const details = new Map();
   const fetch = (route) => new Promise((resolve, reject) => {
     const url = new URL(route, "http://remem.test");
+    requests.push(url);
     if (url.pathname === "/api/search") {
       pending.set(url.searchParams.get("query"), {
         succeed(rows, raw_hits = []) { resolve({ ok: true, json: async () => ({ data: rows, raw_hits }) }); },
@@ -169,4 +170,19 @@ test("Refresh shows an unavailable check when the backend could not run doctor",
   await app.node("refresh").handlers.click();
   assert.equal(app.node("health-pill").textContent, "Health check unavailable");
   assert.equal(app.node("health-pill").className, "pill warn");
+});
+
+test("Refresh preserves the project filter for both session endpoints", async () => {
+  const requests = [];
+  const app = widget({}, requests);
+  for (const project of ["  /demo/A & B  ", ""]) {
+    app.node("session-project").value = project;
+    requests.length = 0;
+    await app.node("refresh").handlers.click();
+    const activity = requests.filter((url) => ["/api/activity-sessions", "/api/session-stats"].includes(url.pathname));
+    assert.deepEqual(activity.map((url) => [url.pathname, url.searchParams.get("project")]), [
+      ["/api/activity-sessions", project.trim() || null],
+      ["/api/session-stats", project.trim() || null]
+    ]);
+  }
 });

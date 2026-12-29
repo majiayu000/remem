@@ -213,7 +213,7 @@ function renderHealth(snapshot) {
 }
 async function refresh() {
   try {
-    const [snapshot] = await Promise.all([request("/api/status"), refreshActivity()]);
+    const [snapshot] = await Promise.all([request("/api/status"), refreshActivity($("session-project").value.trim())]);
     state.snapshot = snapshot;
     renderRuntime(state.snapshot);
     renderCounts(state.snapshot.status || {});
