@@ -164,10 +164,26 @@ test("smokeBinary runs remem --version", () => {
     spawnSync: (cmd, args) => {
       assert.equal(cmd, "/tmp/remem");
       assert.deepEqual(args, ["--version"]);
-      return { status: 0, stdout: "remem 1.2.3 (schema v34)\n", stderr: "" };
+      return { status: 0, stdout: `remem ${VERSION} (schema v34)\n`, stderr: "" };
     },
   });
-  assert.equal(output, "remem 1.2.3 (schema v34)");
+  assert.equal(output, `remem ${VERSION} (schema v34)`);
+});
+
+test("smokeBinary requires the release version before replacing the CLI", () => {
+  for (const stdout of [
+    `remem ${VERSION}-other (schema v34)\n`,
+    `remem ${VERSION}0 (schema v34)\n`,
+    `other ${VERSION} (schema v34)\n`,
+    "",
+  ]) {
+    assert.throws(
+      () => smokeBinary("/tmp/remem", {
+        spawnSync: () => ({ status: 0, stdout, stderr: "" }),
+      }),
+      /binary version mismatch/
+    );
+  }
 });
 
 // Exercise the installed npm entry points in a disposable package, without a release download.
