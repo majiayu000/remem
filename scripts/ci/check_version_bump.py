@@ -46,9 +46,9 @@ def package_version(ref: str) -> str:
 
 def changed_files(base_ref: str, head_ref: str) -> list[str]:
     if head_ref == "WORKTREE":
-        output = git("diff", "--name-only", base_ref, "--")
+        output = git("diff", "--no-renames", "--name-only", base_ref, "--")
     else:
-        output = git("diff", "--name-only", f"{base_ref}..{head_ref}", "--")
+        output = git("diff", "--no-renames", "--name-only", f"{base_ref}..{head_ref}", "--")
     return [line.strip() for line in output.splitlines() if line.strip()]
 
 
