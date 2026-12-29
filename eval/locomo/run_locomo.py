@@ -591,11 +591,15 @@ def judge_answer(openai_client, question, gold_answer, generated_answer, model):
         question=question, gold_answer=gold_answer, generated_answer=generated_answer
     )
     text = llm_generate(openai_client, prompt, model=model, max_tokens=64)
+    # Accept the requested JSON object or a bare label, optionally Markdown-fenced.
+    lines = text.strip().splitlines()
+    if len(lines) >= 3 and lines[0].lower() in {"```", "```json"} and lines[-1] == "```":
+        text = "\n".join(lines[1:-1])
     try:
-        label = json.loads(text).get("label", "")
-        return 1 if label == "CORRECT" else 0
-    except (json.JSONDecodeError, KeyError):
-        return 1 if "CORRECT" in text.upper() and "WRONG" not in text.upper() else 0
+        verdict = json.loads(text)
+    except json.JSONDecodeError:
+        return int(text.strip().upper() == "CORRECT")
+    return int(isinstance(verdict, dict) and verdict.get("label") == "CORRECT")
 
 
 # ---------------------------------------------------------------------------
