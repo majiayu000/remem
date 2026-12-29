@@ -74,13 +74,13 @@ SQL_TOKEN_RE = re.compile(
 )
 
 
-def strip_line_comments(sql: str) -> str:
-    lines = []
-    for line in sql.splitlines():
-        if line.lstrip().startswith("--"):
-            continue
-        lines.append(re.sub(r"--.*", "", line))
-    return "\n".join(lines)
+def mask_literals_and_comments(sql: str) -> str:
+    # Only mask complete tokens, so comment markers inside quoted SQL survive
+    # tokenization and cannot consume the remainder of a statement.
+    return SQL_TOKEN_RE.sub(
+        lambda token: " " if token.group().startswith(("'", "--", "/*")) else token.group(),
+        sql,
+    )
 
 
 def strip_trigger_definitions(sql: str) -> str:
@@ -201,11 +201,11 @@ def related_tables(schema: set[str]) -> set[str]:
 
 
 def extra_rewrite_tables(sql: str) -> set[str]:
-    uncommented = strip_line_comments(sql)
-    schema = schema_tables(uncommented)
+    statements = mask_literals_and_comments(sql)
+    schema = schema_tables(statements)
     if not schema:
         return set()
-    body = strip_trigger_definitions(uncommented)
+    body = strip_trigger_definitions(statements)
     extras = rewrite_tables(body) - related_tables(schema)
     return {name for name in extras if not name.startswith("_")}
 
