@@ -94,6 +94,36 @@ class MemoryBaselineTests(unittest.TestCase):
         changed = baseline.build_report(changed_input)
         self.assertNotEqual(original["metrics_sha256"], changed["metrics_sha256"])
 
+    def test_invalid_aggregate_types_fail_without_echoing_their_contents(self) -> None:
+        for section, field, bad in (
+            ("totals", "memories", {"text": "synthetic-marker"}),
+            ("review_queue", "pending", True),
+            ("review_queue", "median_age_secs", []),
+            ("raw_archive", "messages", None),
+            ("capture_pipeline", "extract_failed", "synthetic-marker"),
+            ("candidate_promotion", "source_kind", {"text": "synthetic-marker"}),
+            ("candidate_promotion", "review_status", None),
+            ("candidate_promotion", "block_reason", ["synthetic-marker"]),
+            ("candidate_promotion", "last_7_days", 2.5),
+        ):
+            with self.subTest(section=section, field=field):
+                status = sample_status()
+                row = status[section][0] if section == "candidate_promotion" else status[section]
+                row[field] = bad
+                with self.assertRaises(baseline.BaselineError) as error:
+                    baseline.build_report(status)
+                self.assertIn(field, str(error.exception))
+                self.assertNotIn("synthetic-marker", str(error.exception))
+
+    def test_nullable_aggregate_fields_stay_null(self) -> None:
+        status = sample_status()
+        status["review_queue"].update(median_age_secs=None, max_age_secs=None)
+        status["candidate_promotion"][0]["block_reason"] = None
+        metrics = baseline.build_report(status)["metrics"]
+        self.assertIsNone(metrics["review_queue"]["median_age_secs"])
+        self.assertIsNone(metrics["review_queue"]["max_age_secs"])
+        self.assertIsNone(metrics["candidate_promotion"][0]["block_reason"])
+
     def test_missing_required_field_fails_closed(self) -> None:
         value = sample_status()
         del value["capture_pipeline"]["extract_failed"]
