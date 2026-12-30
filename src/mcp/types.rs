@@ -271,6 +271,7 @@ pub(super) struct WorkStreamsParams {
     #[schemars(description = "Project name filter")]
     pub project: Option<String>,
     #[schemars(description = "Status filter: active, paused, completed, abandoned")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "workstream_status_schema")]
     pub status: Option<String>,
 }
@@ -280,6 +281,7 @@ pub(super) struct UpdateWorkStreamParams {
     #[schemars(description = "WorkStream ID to update")]
     pub id: i64,
     #[schemars(description = "New status: active, paused, completed, abandoned")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "workstream_status_schema")]
     pub status: Option<String>,
     #[schemars(description = "Next action to take")]

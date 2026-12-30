@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.28] - 2026-12-30
+
+### Fixed
+
+- Stop declaring optional MCP fields as required. Claude Code checks each response against the published schema, so ordinary `search` calls failed with `data must have required property 'explain'` unless the caller asked for `explain`. The same mistake made `status` look mandatory in `workstreams` and `update_workstream`, and `source_refs` mandatory in `recall_user_context` results.
+
 ## [0.7.27] - 2026-12-28
 
 ### Changed

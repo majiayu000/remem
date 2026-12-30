@@ -426,6 +426,53 @@ fn json_tools_publish_object_output_schemas_with_stable_required_fields() -> any
 }
 
 #[test]
+fn optional_fields_with_custom_schemas_are_not_published_as_required() -> anyhow::Result<()> {
+    let server = MemoryServer::new()?;
+    let output = |name: &str| {
+        serde_json::to_value(
+            registered_tool(&server, name)
+                .output_schema
+                .as_deref()
+                .unwrap_or_else(|| panic!("{name} should publish outputSchema")),
+        )
+    };
+    let input =
+        |name: &str| serde_json::to_value(registered_tool(&server, name).input_schema.as_ref());
+
+    for (label, schema, pointer, field) in [
+        ("search output", output("search")?, "", "explain"),
+        (
+            "recall_user_context output",
+            output("recall_user_context")?,
+            "/$defs/RecallIncludedItemOutput",
+            "source_refs",
+        ),
+        ("workstreams input", input("workstreams")?, "", "status"),
+        (
+            "update_workstream input",
+            input("update_workstream")?,
+            "",
+            "status",
+        ),
+    ] {
+        let object = schema
+            .pointer(pointer)
+            .unwrap_or_else(|| panic!("{label} should declare {pointer}"));
+        assert!(
+            object["properties"].get(field).is_some(),
+            "{label} should declare {field}"
+        );
+        let required = object["required"].as_array();
+        assert!(
+            !required.is_some_and(|names| names.iter().any(|name| name == field)),
+            "{label} must not require optional field {field}: clients that validate \
+             the published schema reject calls or responses that omit it"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn json_tools_publish_closed_object_output_schemas() -> anyhow::Result<()> {
     let server = MemoryServer::new()?;
 
