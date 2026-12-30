@@ -15,7 +15,7 @@
     "final_file_sha256"
   ],
   "properties": {
-    "schema_version": { "type": "integer", "minimum": 1 },
+    "schema_version": { "type": "integer", "const": 1 },
     "condition": { "const": "curated_file_budgeted" },
     "task_id": { "type": "string", "minLength": 1 },
     "target_blind": { "const": true },
@@ -24,8 +24,8 @@
       "additionalProperties": false,
       "required": ["minutes_per_session", "max_chars"],
       "properties": {
-        "minutes_per_session": { "type": "number", "exclusiveMinimum": 0 },
-        "max_chars": { "type": "integer", "exclusiveMinimum": 0 }
+        "minutes_per_session": { "type": "number", "const": 3 },
+        "max_chars": { "type": "integer", "const": 4000 }
       }
     },
     "sessions": {

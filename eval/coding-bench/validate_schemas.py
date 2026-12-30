@@ -158,6 +158,15 @@ def check_curator_log(errors):
     if errors:
         return
     budget = log["budget"]
+    # The runner accepts only the registered v1 budget. A valid example alone
+    # would still pass if the schema were accidentally loosened.
+    for change in (
+        {"schema_version": 2},
+        {"budget": {**budget, "minutes_per_session": 5}},
+        {"budget": {**budget, "max_chars": 8000}},
+    ):
+        if not claim_gate.validate_schema({**log, **change}, schema):
+            errors.append(f"curator-log schema accepts unregistered settings: {change}")
     sums = {"minutes": 0.0, "edits": 0, "deletions": 0, "conflicts": 0}
     for i, session in enumerate(log["sessions"]):
         if session["minutes_spent"] > budget["minutes_per_session"]:
