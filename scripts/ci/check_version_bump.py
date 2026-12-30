@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -18,11 +19,10 @@ SEMVER_RE = re.compile(
 )
 
 
-def git(*args: str) -> str:
+def git(*args: str) -> bytes:
     completed = subprocess.run(
         ["git", *args],
         check=True,
-        text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
@@ -33,7 +33,7 @@ def cargo_toml_at(ref: str) -> str:
     if ref == "WORKTREE":
         with open("Cargo.toml", "rb") as handle:
             return handle.read().decode("utf-8")
-    return git("show", f"{ref}:Cargo.toml")
+    return git("show", f"{ref}:Cargo.toml").decode("utf-8")
 
 
 def package_version(ref: str) -> str:
@@ -46,10 +46,10 @@ def package_version(ref: str) -> str:
 
 def changed_files(base_ref: str, head_ref: str) -> list[str]:
     if head_ref == "WORKTREE":
-        output = git("diff", "--no-renames", "--name-only", base_ref, "--")
+        output = git("diff", "--no-renames", "--name-only", "-z", base_ref, "--")
     else:
-        output = git("diff", "--no-renames", "--name-only", f"{base_ref}..{head_ref}", "--")
-    return [line.strip() for line in output.splitlines() if line.strip()]
+        output = git("diff", "--no-renames", "--name-only", "-z", f"{base_ref}..{head_ref}", "--")
+    return [os.fsdecode(path) for path in output.split(b"\0") if path]
 
 
 def requires_bump(path: str) -> bool:
@@ -95,7 +95,8 @@ def compare_semver(left: str, right: str) -> int:
 
 def format_paths(paths: list[str]) -> str:
     visible = paths[:20]
-    rendered = "\n".join(f"  - {path}" for path in visible)
+    shown = (path if path.isprintable() else repr(path) for path in visible)
+    rendered = "\n".join(f"  - {path}" for path in shown)
     remaining = len(paths) - len(visible)
     if remaining > 0:
         rendered += f"\n  - ... and {remaining} more"
