@@ -74,11 +74,28 @@ cargo fmt --check
 cargo check
 ```
 
-Before submission or when touching shared runtime behavior:
+Rust tests: run only the ones your change can affect while iterating, by module
+path or test name:
 
 ```bash
-cargo test --no-default-features --features local-onnx
+cargo nextest run --no-default-features --features local-onnx <filter>
 ```
+
+Run the full suite once, on the final commit before you open or update a PR. The
+full preflight above already includes it, so do not run it a second time:
+
+```bash
+cargo nextest run --no-default-features --features local-onnx --no-fail-fast --test-threads 4
+```
+
+- Do not repeat a full run that already passed when later commits only touch files
+  no Rust test reads, such as Markdown or `docs/specs/**/*.json`; run the checks for
+  those files instead. `eval/`, `prompts/`, `.github/workflows/`, `plugins/` and
+  `docs/research/fixtures/` are read by Rust tests and do need it.
+- Run one full suite at a time per machine, including across worktrees.
+- Use `cargo nextest`, not `cargo test`, for more than a few tests. Threads in one
+  `cargo test` process spend most of their time waiting on SQLite's global lock.
+  Install it with `cargo install cargo-nextest --locked`.
 
 CI also runs:
 
@@ -94,7 +111,6 @@ cargo check --no-default-features --bin remem-hook
 cargo clippy --all-targets -- -D warnings
 ```
 
-Use focused tests first for narrow fixes, then the broader suite when practical.
 For MCP transport and contract changes, use the focused MCP check in
 [the contribution guide](CONTRIBUTING.md#local-checks).
 Do not claim completion from earlier or unrelated output.

@@ -14,7 +14,9 @@ Claude Code should follow the shared repository router in `AGENTS.md`. This file
 ```bash
 cargo fmt --check
 cargo check
-cargo test
+cargo nextest run --no-default-features --features local-onnx <filter>
 ```
+
+`AGENTS.md` says when to run the full suite and when not to repeat it.
 
 For plugin/runtime changes, also run the relevant Node and version-sync checks listed in `AGENTS.md`.
