@@ -18,6 +18,7 @@ from urllib.error import HTTPError, URLError
 
 import check_release_registry
 import surface_lifecycle_release
+from generate_plugin_release_manifest import parse_checksums
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -95,6 +96,30 @@ def check_workflow_text() -> None:
         if needle not in release_text:
             die(f"release workflow is missing lifecycle asset step {needle!r}")
 
+
+
+def check_manifest_artifact_identity() -> None:
+    # The release job recursively collects archives but release assets use basenames.
+    names = ("darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64")
+    files = [f"remem-{name}.tar.gz" for name in names]
+    rows = [f"{i:064x}  ./build/{filename}" for i, filename in enumerate(files, 1)]
+    source = Mock(spec=Path)
+    source.read_text.return_value = "\n".join(rows)
+    expected = {name: {"file": filename, "sha256": f"{i:064x}"}
+                for i, (name, filename) in enumerate(zip(names, files), 1)}
+    if parse_checksums(source) != expected:
+        die("a unique archive for each platform must retain its own checksum")
+
+    other = f"{99:064x}  ./other/{files[-1]}"
+    for ambiguous in (rows + [other], [other] + rows, rows + [rows[-1]]):
+        source.read_text.return_value = "\n".join(ambiguous)
+        try:
+            parse_checksums(source)
+        except ValueError as exc:
+            if f"duplicate runtime artifact in SHA256SUMS: {files[-1]}" != str(exc):
+                raise
+        else:
+            die("duplicate release assets must not silently select the last checksum")
 
 
 def check_distribution_channels() -> None:
@@ -372,6 +397,7 @@ def main() -> int:
     if shutil.which("git") is None:
         die("git is required")
     check_workflow_text()
+    check_manifest_artifact_identity()
     check_distribution_channels()
     check_registry_wait()
     check_tag_state_script()

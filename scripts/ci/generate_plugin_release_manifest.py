@@ -31,6 +31,8 @@ def parse_checksums(path: Path) -> dict[str, dict[str, str]]:
         if filename not in EXPECTED_ASSETS:
             raise ValueError(f"unexpected runtime artifact in SHA256SUMS: {filename}")
         platform = EXPECTED_ASSETS[filename]
+        if platform in assets:
+            raise ValueError(f"duplicate runtime artifact in SHA256SUMS: {filename}")
         assets[platform] = {
             "file": filename,
             "sha256": checksum.lower(),
