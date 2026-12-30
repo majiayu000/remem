@@ -245,17 +245,24 @@ def positive_int(value: str) -> int:
     return parsed
 
 
+def nextest_available() -> bool:
+    return shutil.which("cargo-nextest") is not None
+
+
 def cargo_test_command(test_threads: int) -> list[str]:
-    return [
-        "cargo",
-        "test",
-        "--no-default-features",
-        "--features",
-        "local-onnx",
-        "--",
-        "--test-threads",
-        str(test_threads),
-    ]
+    """Prefer one process per test: threads in one process contend on SQLite's global lock."""
+    features = ["--no-default-features", "--features", "local-onnx"]
+    if nextest_available():
+        return [
+            "cargo", "nextest", "run", *features,
+            "--no-fail-fast", "--test-threads", str(test_threads),
+        ]
+    print(
+        "\ncargo-nextest is not installed; using the much slower `cargo test`. "
+        "Install it with `cargo install cargo-nextest --locked`.",
+        flush=True,
+    )
+    return ["cargo", "test", *features, "--", "--test-threads", str(test_threads)]
 
 
 def parse_args() -> argparse.Namespace:
@@ -279,7 +286,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help=(
             "Run fast/mechanical gates only; omit native API smoke, eval, "
-            "and cargo test"
+            "and the Rust test suite"
         ),
     )
     parser.add_argument(
@@ -288,7 +295,7 @@ def parse_args() -> argparse.Namespace:
         default=DEFAULT_CARGO_TEST_THREADS,
         metavar="N",
         help=(
-            "Rust test-harness thread count for the local full preflight "
+            "Number of Rust tests the local full preflight runs at once "
             f"(default: {DEFAULT_CARGO_TEST_THREADS})"
         ),
     )

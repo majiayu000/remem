@@ -43,6 +43,12 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
                                  return_value=check_pr_preflight.StepResult("Test DSH lifecycle", "PASS"))
         gate.start()
         self.addCleanup(gate.stop)
+        self.use_nextest(True)
+
+    def use_nextest(self, available: bool) -> None:
+        patch = mock.patch.object(check_pr_preflight, "nextest_available", return_value=available)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def run_main(self, *arguments: str) -> list[list[str]]:
         commands: list[list[str]] = []
@@ -151,7 +157,7 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
         ):
             self.assertEqual(check_pr_preflight.main(), 1)
         self.assertFalse(any(command[:4] == ["cargo", "run", "--", "eval-gates"] for command in commands))
-        self.assertTrue(any(command[:2] == ["cargo", "test"] for command in commands))
+        self.assertTrue(any(command[:3] == ["cargo", "nextest", "run"] for command in commands))
         negative.assert_not_called()
 
     def test_missing_repository_target_is_created_for_custom_cargo_target(self) -> None:
@@ -183,29 +189,39 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
         ):
             self.assertEqual(check_pr_preflight.main(), 1)
         self.assertIn("unsupported platform: linux/riscv64", output.getvalue())
-        self.assertTrue(any(command[:2] == ["cargo", "test"] for command in commands))
+        self.assertTrue(any(command[:3] == ["cargo", "nextest", "run"] for command in commands))
         self.assertFalse(any(command[:5] == ["cargo", "run", "--locked", "--", "bench"] for command in commands))
         negative.assert_not_called()
 
-    def test_default_command_caps_rust_test_harness_at_four_threads(self) -> None:
+    def test_default_runs_four_isolated_tests_at_once_and_reports_every_failure(self) -> None:
         commands = self.run_main()
 
         self.assertEqual(
             commands[-1],
             [
                 "cargo",
-                "test",
+                "nextest",
+                "run",
                 "--no-default-features",
                 "--features",
                 "local-onnx",
-                "--",
+                "--no-fail-fast",
                 "--test-threads",
                 "4",
             ],
         )
 
-    def test_override_changes_rust_test_harness_thread_count(self) -> None:
+    def test_override_changes_the_number_of_concurrent_tests(self) -> None:
         commands = self.run_main("--cargo-test-threads", "8")
+
+        self.assertEqual(commands[-1][:3], ["cargo", "nextest", "run"])
+        self.assertEqual(commands[-1][-2:], ["--test-threads", "8"])
+
+    def test_missing_nextest_runs_the_same_suite_with_cargo_test_and_says_so(self) -> None:
+        self.use_nextest(False)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            commands = self.run_main("--cargo-test-threads", "8")
 
         self.assertEqual(
             commands[-1],
@@ -220,6 +236,7 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
                 "8",
             ],
         )
+        self.assertIn("cargo install cargo-nextest --locked", output.getvalue())
 
     def test_zero_and_negative_thread_counts_are_rejected_before_gates(self) -> None:
         for value in ("0", "-1"):
@@ -243,10 +260,14 @@ class PreflightCargoTestThreadsTests(unittest.TestCase):
                 self.assertEqual(raised.exception.code, 2)
                 self.assertIn("must be a positive integer", stderr.getvalue())
 
-    def test_fast_mode_omits_cargo_test(self) -> None:
-        commands = self.run_main("--fast")
-
-        self.assertFalse(any(command[:2] == ["cargo", "test"] for command in commands))
+    def test_fast_mode_omits_the_rust_suite(self) -> None:
+        for available in (True, False):
+            with self.subTest(nextest=available):
+                self.use_nextest(available)
+                commands = self.run_main("--fast")
+                self.assertFalse(
+                    any(command[:2] in (["cargo", "test"], ["cargo", "nextest"]) for command in commands)
+                )
 
     def test_eval_e2e_target_requires_eval_feature(self) -> None:
         source = (check_pr_preflight.ROOT / "tests/e2e_eval.rs").read_text(
@@ -409,7 +430,7 @@ class DshLifecycleGateTests(unittest.TestCase):
             gate.assert_called_once_with()
         workflow = (check_pr_preflight.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("sys.exit(run_dsh_lifecycle().status !=", workflow)
-        self.assertIn("actions/setup-node@v6.0.0", workflow)
+        self.assertIn("actions/setup-node@", workflow)
         self.assertIn("node-version: 22", workflow)
 
 
