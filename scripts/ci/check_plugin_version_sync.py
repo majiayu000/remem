@@ -171,8 +171,11 @@ def release_metadata_errors(
         errors.append(f"remem-releases.json has unsupported assets for: {', '.join(extra)}")
 
     for key in RELEASE_PLATFORMS:
-        asset = assets.get(key)
+        if key not in assets:
+            continue  # Already reported as a missing platform above.
+        asset = assets[key]
         if not isinstance(asset, dict):
+            errors.append(f"asset {key} must be an object")
             continue
         expected_file = f"remem-{key}.tar.gz"
         file = asset.get("file")
