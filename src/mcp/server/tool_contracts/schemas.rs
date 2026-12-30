@@ -143,6 +143,7 @@ struct SearchOutput {
     raw_hits_error: Option<String>,
     has_more: Option<bool>,
     next_offset: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "unconstrained_json_value_schema")]
     explain: Option<Value>,
 }
@@ -242,6 +243,7 @@ struct RecallIncludedItemOutput {
     title: Option<String>,
     text: String,
     reason_codes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "unconstrained_json_value_schema")]
     source_refs: Option<Value>,
 }
