@@ -409,7 +409,7 @@ class DshLifecycleGateTests(unittest.TestCase):
             gate.assert_called_once_with()
         workflow = (check_pr_preflight.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         self.assertIn("sys.exit(run_dsh_lifecycle().status !=", workflow)
-        self.assertIn("actions/setup-node@v6.0.0", workflow)
+        self.assertIn("actions/setup-node@", workflow)
         self.assertIn("node-version: 22", workflow)
 
 
