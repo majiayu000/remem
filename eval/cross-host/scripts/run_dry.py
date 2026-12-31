@@ -172,6 +172,9 @@ def validate_artifacts(
     tasks_by_direction: dict[str, list[dict]],
     runs_per_task_condition: int,
 ) -> int:
+    if not artifact_dir.is_dir():
+        errors.append(f"{artifact_dir}: expected an existing artifact directory")
+        return 0
     try:
         run_schema = load_json(RUN_SCHEMAS[suite_version])
     except ValueError as exc:
