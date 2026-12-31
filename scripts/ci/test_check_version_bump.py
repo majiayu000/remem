@@ -62,6 +62,15 @@ class RenamedInputTests(unittest.TestCase):
         for source in ("src/example.rs", "migrations/001.sql", "Cargo.lock"):
             self.check_move(source, "docs/archive", 1)
 
+    def test_quoted_git_names_still_require_a_bump(self):
+        self.check_move("migrations/修复.sql", "docs/archive", 1)
+        self.check_move("src/模块.rs", "docs/archive", 0, bump=True)
+        self.check_move("docs/旧", "docs/新", 0)
+
+    @unittest.skipIf(os.name == "nt", "Windows filenames cannot contain a newline")
+    def test_newline_in_added_source_path(self):
+        self.check_move("docs/template", "src/multi\nline.rs", 1)
+
     def test_allowed_moves(self):
         self.check_move("src/example.rs", "docs/example.rs", 0, bump=True)
         self.check_move("docs/old", "docs/new", 0)
