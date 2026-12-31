@@ -26,6 +26,17 @@ VERDICTS = ("PASS", "FAIL", "INSUFFICIENT")
 DIRECTIONAL_PREFIX = "Directional evidence:"
 
 
+def json_equal(left, right):
+    """JSON Schema equality: booleans are distinct from numbers, also inside containers."""
+    if isinstance(left, bool) != isinstance(right, bool):
+        return False
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(json_equal(a, b) for a, b in zip(left, right))
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(json_equal(left[k], right[k]) for k in left)
+    return left == right
+
+
 def validate_schema(instance, schema, path="$", root=None):
     """Minimal offline JSON-schema subset validator. Returns list of errors."""
     if root is None:
@@ -36,9 +47,9 @@ def validate_schema(instance, schema, path="$", root=None):
             target = target[part]
         return validate_schema(instance, target, path, root)
     errors = []
-    if "const" in schema and instance != schema["const"]:
+    if "const" in schema and not json_equal(instance, schema["const"]):
         errors.append(f"{path}: expected const {schema['const']!r}")
-    if "enum" in schema and instance not in schema["enum"]:
+    if "enum" in schema and not any(json_equal(instance, option) for option in schema["enum"]):
         errors.append(f"{path}: {instance!r} not in enum {schema['enum']}")
     expected = schema.get("type")
     if expected:
@@ -167,6 +178,21 @@ class ClaimGateTests(unittest.TestCase):
 
     def registry(self, *claims):
         return {"schema_version": 1, "issue": "#931", "locked": False, "claims": list(claims)}
+
+    def test_const_and_enum_use_json_equality(self):
+        cases = (
+            (True, 1, False),
+            (True, 1.0, False),
+            (False, 0, False),
+            (True, True, True),
+            (1.0, 1, True),
+            ({"x": [False]}, {"x": [0]}, False),
+            ({"a": 1.0, "b": [True]}, {"b": [True], "a": 1}, True),
+        )
+        for expected, value, equal in cases:
+            for schema in ({"const": expected}, {"enum": [expected]}):
+                with self.subTest(schema=schema, value=value):
+                    self.assertEqual(validate_schema(value, schema) == [], equal)
 
     def test_valid_insufficient_claim_passes(self):
         reg = self.registry(self.base_claim())
