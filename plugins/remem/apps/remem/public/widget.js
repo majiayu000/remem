@@ -212,20 +212,23 @@ function renderHealth(snapshot) {
     : fails ? `${fails} failing check(s)` : warns ? `${warns} warning(s)` : "Healthy";
 }
 async function refresh() {
+  const generation = state.activityRequestGeneration + 1;
+  const activity = refreshActivity($("session-project").value.trim()).catch((error) => {
+    if (generation !== state.activityRequestGeneration) return;
+    for (const id of ["session-list", "recent-sessions"]) $(id).innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
+  });
   try {
-    const [snapshot] = await Promise.all([request("/api/status"), refreshActivity($("session-project").value.trim())]);
-    state.snapshot = snapshot;
+    state.snapshot = await request("/api/status");
     renderRuntime(state.snapshot);
     renderCounts(state.snapshot.status || {});
     renderActivation(state.snapshot.activation || {});
     renderHealth(state.snapshot);
   } catch (error) {
     $("runtime-status").innerHTML = `<div class="message error">${escapeHtml(error.message)}</div>`;
-    $("health-pill").className = "pill bad";
-    $("health-pill").textContent = "Error";
+    Object.assign($("health-pill"), { className: "pill bad", textContent: "Error" });
   }
+  return activity;
 }
-
 async function refreshActivity(project = "") {
   const requestGeneration = ++state.activityRequestGeneration;
   const statsQuery = project ? `?project=${encodeURIComponent(project)}` : "";
@@ -252,7 +255,6 @@ async function refreshActivity(project = "") {
   renderActivityOverview();
   renderSessionList();
 }
-
 function renderActivityOverview() {
   const stats = state.activityStats || {};
   const completed = (stats.result_status || [])

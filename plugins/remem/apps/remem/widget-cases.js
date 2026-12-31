@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function widget(snapshot, requests = []) {
+function widget(snapshot, requests = [], responses = {}) {
   const nodes = new Map();
   const document = {
     getElementById(id) {
@@ -24,6 +24,7 @@ function widget(snapshot, requests = []) {
   const fetch = (route) => new Promise((resolve, reject) => {
     const url = new URL(route, "http://remem.test");
     requests.push(url);
+    if (Object.hasOwn(responses, url.pathname)) return resolve(responses[url.pathname]);
     if (url.pathname === "/api/search") {
       pending.set(url.searchParams.get("query"), {
         succeed(rows, raw_hits = []) { resolve({ ok: true, json: async () => ({ data: rows, raw_hits }) }); },
@@ -185,4 +186,54 @@ test("Refresh preserves the project filter for both session endpoints", async ()
       ["/api/session-stats", project.trim() || null]
     ]);
   }
+});
+
+for (const path of ["/api/activity-sessions", "/api/session-stats"]) {
+  test(`an unavailable ${path} leaves a healthy dashboard visible`, async () => {
+    const app = widget({
+      doctor: { status: "ok", fails: 0, warns: 0 },
+      status: { totals: { memories: 7 } },
+      runtime: { selected: { source: "fixture", path: "/fixture/remem" } }
+    }, [], { [path]: { ok: false, status: 503, json: async () => ({ error: { message: "Activity <unavailable>" } }) } });
+    await app.node("refresh").handlers.click();
+    assert.equal(app.node("health-pill").textContent, "Healthy");
+    assert.match(app.node("runtime-status").innerHTML, /fixture/);
+    assert.equal(app.node("count-memories").textContent, 7);
+    for (const id of ["session-list", "recent-sessions"]) assert.match(app.node(id).innerHTML, /Activity &lt;unavailable&gt;/);
+  });
+}
+
+test("a late activity failure cannot replace a newer activity view", async () => {
+  let finish;
+  const responses = { "/api/activity-sessions": new Promise((resolve) => { finish = resolve; }) };
+  const app = widget({ doctor: { status: "ok", fails: 0, warns: 0 } }, [], responses);
+  const oldRefresh = app.node("refresh").handlers.click();
+  delete responses["/api/activity-sessions"];
+  await app.node("refresh").handlers.click();
+  finish({ ok: false, status: 503, json: async () => ({ error: { message: "Obsolete failure" } }) });
+  await oldRefresh;
+  assert.equal(app.node("health-pill").textContent, "Healthy");
+  for (const id of ["session-list", "recent-sessions"]) assert.doesNotMatch(app.node(id).innerHTML, /Obsolete failure/);
+});
+
+test("a status failure does not mark the successful session request as failed", async () => {
+  const app = widget({}, [], { "/api/status": { ok: false, status: 503, json: async () => ({ error: { message: "Status unavailable" } }) } });
+  await app.node("refresh").handlers.click();
+  assert.equal(app.node("health-pill").textContent, "Error");
+  assert.match(app.node("runtime-status").innerHTML, /Status unavailable/);
+  assert.equal(app.node("activity-sessions").textContent, 0);
+  assert.doesNotMatch(app.node("session-list").innerHTML, /Status unavailable/);
+});
+
+test("status can render before the session list is ready", async () => {
+  let finish;
+  const app = widget({ doctor: { status: "ok", fails: 0, warns: 0 } }, [], {
+    "/api/activity-sessions": new Promise((resolve) => { finish = resolve; })
+  });
+  const refresh = app.node("refresh").handlers.click();
+  await new Promise((resolve) => setImmediate(resolve));
+  const labelBeforeActivity = app.node("health-pill").textContent;
+  finish({ ok: true, json: async () => ({ data: [] }) });
+  await refresh;
+  assert.equal(labelBeforeActivity, "Healthy");
 });
