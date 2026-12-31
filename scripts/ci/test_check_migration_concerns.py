@@ -9,6 +9,23 @@ import check_migration_concerns as concerns
 
 
 class ExtraRewriteTablesTests(unittest.TestCase):
+    def test_literals_and_comments_are_not_upgrade_dml(self) -> None:
+        sql = """
+        CREATE TABLE notes (
+            id INTEGER PRIMARY KEY,
+            label TEXT DEFAULT 'Don''t UPDATE jobs or DELETE FROM events'
+        );
+        /* UPDATE old_jobs SET state = 1; */
+        -- DELETE FROM old_events;
+        """
+        self.assertEqual(concerns.extra_rewrite_tables(sql), set())
+
+    def test_comment_markers_in_strings_preserve_following_statements(self) -> None:
+        sql = """
+        CREATE TABLE notes (label TEXT DEFAULT '--'); UPDATE jobs SET n = 1;
+        """
+        self.assertEqual(concerns.extra_rewrite_tables(sql), {"jobs"})
+
     def test_same_table_backfill_is_one_concern(self) -> None:
         sql = """
         ALTER TABLE memories ADD COLUMN enrichment_state TEXT;
