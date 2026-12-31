@@ -71,7 +71,20 @@ def select_fields(source: dict[str, Any], fields: tuple[str, ...], section: str)
     missing = [field for field in fields if field not in source]
     if missing:
         raise BaselineError(f"{section} missing required fields: {', '.join(missing)}")
-    return {field: source[field] for field in fields}
+    selected = {}
+    for field in fields:
+        value = source[field]
+        if value is None and field in {"median_age_secs", "max_age_secs", "block_reason"}:
+            selected[field] = None
+            continue
+        if field in {"source_kind", "review_status", "block_reason"}:
+            if not isinstance(value, str):
+                raise BaselineError(f"{section}.{field} must be a string")
+        elif type(value) is not int:
+            # JSON booleans are not counts, despite bool subclassing int.
+            raise BaselineError(f"{section}.{field} must be an integer")
+        selected[field] = value
+    return selected
 
 
 def canonical_json(value: Any) -> bytes:
