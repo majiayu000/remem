@@ -132,7 +132,12 @@ fn strip_visible_heading(raw: &str) -> (Option<String>, String) {
         return (Some(unescape_heading_title(heading)), String::new());
     };
     let heading = after_hash[..line_end].trim_end_matches('\r');
-    let content = trim_heading_breaks(&after_hash[line_end + 1..]);
+    // The renderer inserts exactly one blank line between the heading and the body.
+    let rest = &after_hash[line_end + 1..];
+    let content = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))
+        .unwrap_or(rest);
     (Some(unescape_heading_title(heading)), content.to_string())
 }
 
