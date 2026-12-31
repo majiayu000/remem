@@ -137,7 +137,12 @@ function smokeBinary(binary, options = {}) {
     const reason = (result.stderr || result.stdout || `exit ${result.status}`).trim();
     throw new Error(`installed remem binary failed --version: ${reason}`);
   }
-  return (result.stdout || result.stderr || "").trim();
+  const output = (result.stdout || result.stderr || "").trim();
+  const match = /^remem\s+(\S+)(?:\s|$)/.exec(output);
+  if (!match || match[1] !== VERSION) {
+    throw new Error(`installed remem binary version mismatch: expected ${VERSION}, got ${match ? match[1] : "unrecognized output"}`);
+  }
+  return output;
 }
 
 function expectedAssetFile(key) {
